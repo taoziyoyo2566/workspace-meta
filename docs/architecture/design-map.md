@@ -99,7 +99,7 @@ Related maps, not copied here:
 | Codex asks approval for each safe read, or broad allow rules appear | [Codex runtime](#codex-runtime) |
 | The two adapters disagree, or portable behavior lives only in one adapter | [Adapters](#adapters) |
 | Sessions under one Claude config dir lack a startup warning, status line, skill, or user rule that another has | [Sync engine](#sync-engine-and-managed-surfaces), [Managed skills](#managed-skills), [Managed user rule](#managed-user-rule) |
-| A Claude session without `requests.md` or `reasoning.md` in context, at start or after a compaction | [Managed user rule](#managed-user-rule), [Understanding requests](#understanding-requests), [Technical reasoning](#technical-reasoning) |
+| A Claude session without `requests.md` or `reasoning.md` in context, at start or after a compaction, or a subagent working from a copy older than an edited module | [Managed user rule](#managed-user-rule), [Understanding requests](#understanding-requests), [Technical reasoning](#technical-reasoning) |
 | `make sync` refuses, reports drift that does not clear, or touches a field it does not own | [Sync engine](#sync-engine-and-managed-surfaces) |
 | No startup warning although the workspace is behind, dirty, or short of temporary space | [SessionStart evaluator](#sessionstart-evaluator) |
 | Wrong status-line fields, or a status line another tool owns is replaced | [Status lines](#status-lines) |
@@ -829,7 +829,8 @@ searchable history on the same terms.
   earlier sessions missing from `/resume` after a session starts in another
   directory, the project moves, or the sign-in changes; a moved project
   starting without its memory;
-  a subagent assumed to know remembered facts; a plugin's notes or work list
+  a subagent assumed to know what only topic files hold, or to hold the
+  current `MEMORY.md`; a plugin's notes or work list
   treated as the record; a file judged from a plugin's note timeline; one
   account's history showing in another account's sessions; a plugin upgraded
   without its settings being checked again; a memory plugin running agent
@@ -1006,7 +1007,8 @@ and again after each compaction. Codex reads them through its routing.
   `.claude/rules/`.
 - **Symptoms**: a session whose `instructions` entry lacks the two modules;
   the rule present under one config dir only; a personal rule of the same name
-  replaced.
+  replaced; a subagent working from the copy its session loaded before a
+  module was edited.
 
 ### Documentation Gate
 

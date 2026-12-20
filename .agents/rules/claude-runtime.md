@@ -72,20 +72,28 @@ watch:
   imports `requests.md` and `reasoning.md` from `~/workspace/.agents/rules/`.
   By default, imports in user-level files load without the external-import
   approval, so both modules reach every session of the config dir, nested
-  projects included, and every subagent that loads instruction files (an
-  Explore agent loads none). They load at session start and again after each
-  compaction, read from disk each time, so an edit reaches a session at its
-  next compaction; automatic compaction works like `/compact`, the docs say. A
-  run with `--setting-sources project`, or with a `claudeMdExcludes` entry
-  that matches the rule, loads neither the rule nor its imports. From a
-  nested project, an `@` import in `~/workspace/CLAUDE.md` or in a
+  projects included, and every subagent that loads the CLAUDE.md hierarchy at
+  its start; the docs say the Explore, Plan, and web-fetch agents skip it, and
+  a subagent whose definition sets `omitClaudeMd` loads at most the managed
+  policy files. A session loads the modules at its start and again after each
+  compaction, read from disk each time. The agents it starts can get its loaded
+  copy instead of the file: on 2.1.353, the two subagents one session started
+  after an edit got the old text, and all 38 of its agents, workflow agents
+  included, matched its latest load, reloads after compaction included. So do
+  not count on an edit reaching a running session, or the agents it starts,
+  before the session compacts; whether anything else refreshes their copy is
+  not established. Automatic compaction works like `/compact`, the docs say. A
+  run with `--setting-sources project`, or with a `claudeMdExcludes` entry that
+  matches the rule, loads neither the rule nor its imports. From a nested
+  project, an `@` import in `~/workspace/CLAUDE.md` or in a
   `~/workspace/.claude/rules/` file, and a symlink in that folder, that
   resolves into `.agents/rules/` did not load; the docs make them external
   imports, which load only after that project's approval. Seen on 2.1.353 in
-  print mode against a local stand-in for the API, except what is credited to
-  the docs; a session's `instructions` entries in its transcript show what
-  loaded. Claude Code also skips an instruction file that is in, or links
-  into, a session scratchpad, a folder laid out like one
+  print mode against a local stand-in for the API, and the agents' copies in
+  one interactive session's transcripts, except what is credited to the docs; a
+  session's `instructions` entries in its transcript show what loaded. Claude
+  Code also skips an instruction file that is in, or links into, a session
+  scratchpad, a folder laid out like one
   (`claude/<project>/<session id>/scratchpad` or
   `claude/s/<12 digits>/scratchpad`), or a folder named `.artifact-work`; its
   debug log names each file or folder it skips.
@@ -160,8 +168,9 @@ deliberately when a project needs them, never by the bootstrap.
 
 - Auto memory is on by default and lives in
   `<config dir>/projects/<project>/memory/`, one directory per Git repository,
-  shared by its worktrees. `MEMORY.md` loads at session start up to 200 lines or
-  25 KB; topic files load when Claude reads them.
+  shared by its worktrees. `MEMORY.md` loads at session start, up to 200 lines
+  or 25 KB, and again after each compaction (seen on 2.1.353); topic files load
+  when Claude reads them.
 - Each config dir keeps its own memory, so a session under one config dir does
   not see what another config dir recorded.
 - Session transcripts sit in `<config dir>/projects/`, in a folder named
@@ -183,8 +192,10 @@ deliberately when a project needs them, never by the bootstrap.
 - `autoMemoryDirectory` and `CLAUDE_CODE_PROJECT_DIR_NAME` each name one fixed
   directory, so either one set at user scope would merge every project's
   memory into one place (the merge is inferred; recheck); leave them unset.
-- Subagents do not receive the main session's memory or conversation; a fork
-  does.
+- The agents a session starts got the `MEMORY.md` of its latest load, which can
+  be older than the file (all 38 in one session on 2.1.353; see Configuration
+  Layers). A subagent does not see the session's conversation; a fork does,
+  the docs say.
 - Claude accepts any `.git` entry as a repository root, even an empty
   directory. An empty `.git` directory in a parent of several projects makes
   the non-Git directories under it share one memory directory and one trust
