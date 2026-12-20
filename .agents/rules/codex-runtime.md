@@ -50,27 +50,32 @@ directory, and has no import syntax.
 ## Read-Only Review Runs
 
 How another runtime's session has Codex review its work (`review.md`
-Independent Review). Checked on codex-cli 0.166.0; after a Codex update, have
+Independent Review). Checked on codex-cli 0.179.0; after a Codex update, have
 a first run and a resumed run each attempt a write, and confirm in each
 session record that the write was refused and the settings below held, before
 relying on this section.
 
-- Run `codex exec -s read-only -c 'approvals_reviewer="user"' --ignore-rules
-  --disable hooks --disable apps --output-schema <schema file> -o <answer
-  file> --json -` with the request on stdin, and keep the JSONL events from
-  stdout and the answer file. Each setting closes a path around the sandbox:
-  - the approvals override: when a host config selects automatic review
+- Run `codex exec -s read-only -c 'approvals_reviewer="user"'
+  -c 'approval_policy="never"' --ignore-rules --disable hooks --disable apps
+  --disable memories --output-schema <schema file> -o <answer file> --json -`
+  with the request on stdin, and keep the JSONL events from stdout and the
+  answer file. Each setting closes a path around the sandbox:
+  - the approval overrides: when a host config selects automatic review
     (`approvals_reviewer` set to `auto_review`, older name
-    `guardian_subagent`), a run without it gets the approval policy
-    `on-request`, and its approval requests go to that automatic reviewer;
-    with it the policy is `never`, and the reviewer cannot ask for an
-    escalation;
+    `guardian_subagent`), approval requests go to that automatic reviewer.
+    `approvals_reviewer="user"` takes them from it, and
+    `approval_policy="never"` keeps the run from asking for an escalation
+    at all. Set both: on 0.179.0 the first alone left the policy at
+    `on-request`;
   - `--ignore-rules`: an `allow` rule in user or project `.rules` files runs a
     matching command outside the sandbox, even under `-s read-only`;
   - `--disable hooks`: lifecycle hooks run outside the sandbox at session
     start and resume, such as a status hook that fetches a remote;
   - `--disable apps`: connector apps add tools that can create files or
     drafts in external services;
+  - `--disable memories`: when a host config turns memories on, they bring
+    notes from other sessions into the review, and a session start can run a
+    memory pipeline that writes in the Codex home, outside the sandbox;
   - none of these unloads MCP servers configured for Codex, including those a
     plugin adds: before the first run, confirm that the reviewer's tools
     include no write tool that has not been checked, for example by having it
@@ -88,8 +93,8 @@ relying on this section.
   `never` before relying on the answer; under these settings a shell write
   fails with `Read-only file system` and a patch is rejected.
 - `codex exec resume <session id>` takes no `-s`: resume the reviewer for the
-  targeted re-review with `-c 'sandbox_mode="read-only"'`, the same approvals
-  override, and the same three flags. The resumed session keeps the first
+  targeted re-review with `-c 'sandbox_mode="read-only"'`, the same two approval
+  overrides, and the same four flags. The resumed session keeps the first
   review's context and appends to the same session record.
 
 ## Configuration Boundary

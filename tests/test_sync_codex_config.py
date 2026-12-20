@@ -2521,9 +2521,11 @@ class CodexConfigSyncTests(unittest.TestCase):
         for invariant in (
             "-s read-only",
             'approvals_reviewer="user"',
+            'approval_policy="never"',
             "--ignore-rules",
             "--disable hooks",
             "--disable apps",
+            "--disable memories",
             'sandbox_mode="read-only"',
             "--approve-for-me",
             "thread_settings_applied",

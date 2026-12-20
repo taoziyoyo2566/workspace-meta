@@ -767,9 +767,9 @@ Codex runs as a read-only reviewer for another runtime's session.
 - **Symptoms**: Codex asking approval for each safe read; broad shell allow
   rules; `~/.codex/rules` content copied into a repository; model choices
   pushed into managed configuration; a Codex review run without the
-  read-only sandbox, the approvals override, `--ignore-rules`, or disabled
-  hooks and apps, or a resumed one without them; a Codex review answer trusted
-  without its session record.
+  read-only sandbox, the approval overrides, `--ignore-rules`, or disabled
+  hooks, apps, and memories, or a resumed one without them; a Codex review
+  answer trusted without its session record.
 
 ### Memory
 
