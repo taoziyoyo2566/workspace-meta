@@ -32,7 +32,12 @@ each listed Claude config dir, workspace-meta manages exactly:
 - one skill per `.agents/host-templates/<name>-SKILL.md` template, installed
   whole as `skills/<name>/SKILL.md` (today `env-sync`, `project-bootstrap`, and
   `interview`) and marked as workspace-meta's; an existing skill of the same
-  name without that marker belongs to another owner and is kept and reported.
+  name without that marker belongs to another owner and is kept and reported;
+- one user rule per `.agents/host-templates/<name>-RULE.md` template,
+  installed whole as `rules/<name>.md` (today `workspace-meta`, which imports
+  `requests.md` and `reasoning.md` so that both load in every session of the
+  config dir) and marked as workspace-meta's; an existing rule of the same name
+  without that marker belongs to another owner and is kept and reported.
 
 | Surface | Ownership | Sync behavior |
 |---|---|---|
@@ -43,6 +48,7 @@ each listed Claude config dir, workspace-meta manages exactly:
 | `~/.codex/config.toml` | mixed | replace only the marked status-hook block and reconcile declared preference fields |
 | `settings.json` of each Claude config dir | mixed | converge one dedicated SessionStart group; install an absent `statusLine`, converge a marker-bearing one, and keep one without the marker as another owner's |
 | `skills/<name>/SKILL.md` of each Claude config dir, one per `*-SKILL.md` template | workspace-meta when marked | whole file from `.agents/host-templates/<name>-SKILL.md`; an unmarked existing file is another owner's and is kept |
+| `rules/<name>.md` of each Claude config dir, one per `*-RULE.md` template | workspace-meta when marked | whole file from `.agents/host-templates/<name>-RULE.md`; an unmarked existing file is another owner's and is kept |
 | `CLAUDE_CONFIG_DIRS` | host | host-local list of managed Claude config dirs; never committed |
 | `scripts/workspace_status.py` | workspace-meta | one ordered status policy used by both agents, including the project readiness check |
 | `scripts/claude_status_line.py` | workspace-meta | render Claude's command status line from documented stdin fields; Codex uses native `tui.status_line` items |
@@ -54,7 +60,12 @@ each listed Claude config dir, workspace-meta manages exactly:
 
 No user-level `CLAUDE.md` is installed in any config dir: the workspace
 `CLAUDE.md` already reaches every project as an ancestor, and a user-level file
-would also load outside `~/workspace` and repeat it.
+would also load outside `~/workspace` and repeat it. The managed user rule is
+the one user-level instruction file installed. It repeats nothing: it imports
+`requests.md` and `reasoning.md`, which the workspace `CLAUDE.md` could bring
+into a nested project only as external imports, which need an approval in each
+project and config dir and stay off once declined. Like every user rule it
+also loads outside `~/workspace`; both modules are general methods.
 
 ## Portable Rule Owners
 
@@ -82,5 +93,5 @@ owner and is tested for drift. Path/project adapters state only narrower facts.
 `scripts/sync_codex_config.py` atomically prevalidates and converges the marked
 Codex AGENTS/config blocks, declared Codex preference fields, and, in every
 Claude config dir of `CLAUDE_CONFIG_DIRS`, the SessionStart group, status line,
-and managed skills, while preserving unmanaged content. See
+managed skills, and managed user rule, while preserving unmanaged content. See
 `docs/architecture/codex-config-management.md`.

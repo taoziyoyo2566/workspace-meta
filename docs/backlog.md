@@ -69,13 +69,39 @@ calls for, decided by the operator on 2026-11-14.
 
 Owner: workspace-meta.
 
-- A UserPromptSubmit reminder hook, deferred. Unchecked claims recurred after
-  W-R43 and W-R59 (W-R98), which meets the threshold for proposing it.
-  Restart: an audit of the next long Claude Code session on a synced host,
-  with `scripts/session_digest.py` for the rule reads and the turns themselves
-  for the conversational events, finds an owner's method text unavailable
-  before an event it governs; or a misreading, a missed similar problem, or an
-  unchecked claim recurs. It would point to the owners, not repeat them.
+- The managed user rule, decided on 2026-12-20 in place of a
+  UserPromptSubmit reminder hook. Transcripts showed `requests.md` unread
+  since session start or the last compaction at 88% of 199 operator
+  messages, and `reasoning.md` at 93%, while W-R83 and W-R97 to W-R100 kept
+  recurring. In every session of a synced config dir the rule loads both
+  modules, at start and after each compaction. Loading may not be enough: on
+  2026-12-19 an older `requests.md` was in context, as a tool result, when a
+  floated idea got no brief (W-R100's source). Next: after `make sync`, a new
+  interactive session started in a nested project lists the rule and both
+  modules as `User` files in its first `instructions` entry and again after
+  its first compaction. Then audit synced sessions in order, with
+  `scripts/session_digest.py` and the turns themselves, past at least three
+  that compact, until they hold 30 governed events with the text in context:
+  an idea or a choice the operator raised, a recommendation, a cause or a
+  defect stated, or an own claim contradicted. A session with no such event
+  does not count. It passes when none drew a correction of the classes of
+  W-R83 or W-R97 to W-R100; a correction counts only when the copy in context
+  held the sentence that governs its class. The audit also lists corrections
+  of other classes, a qualitative check for dilution. Remove the rule if it
+  fails and a second audit of the same size fails after one form change the
+  operator approves, or if the operator finds its cost or that dilution not
+  worth it. Removing it is a change of its own: sync does not delete a
+  managed file.
+- Not loaded in every session, deferred: `planning.md`, for its cost of about
+  4,600 tokens more per load, although on 2026-12-20 it was unread at both
+  events it governed; and Codex, whose AGENTS.md has no
+  imports. Restart: an audited session has a W-R18- or W-R101-class
+  correction while `planning.md` was unread, or an audit of a long Codex
+  session finds a routed owner unread before its event.
+- Rule-eval replays leave out user rules, so they read `requests.md` and
+  `reasoning.md` on demand while synced sessions load them, deferred. Restart:
+  a rule-eval comparison of a change to either module, which would then need
+  the trial workspace to load them the way the managed user rule does.
 - Not yet exercised: a real AskUserQuestion round, an ask-then-proceed over
   several turns, a real `/interview` run, and the tie-break clause for a
   request that fits two depths.

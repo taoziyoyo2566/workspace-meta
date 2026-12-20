@@ -99,6 +99,15 @@ SKILL_KEPT = "skill owned outside workspace-meta"
 # Skills workspace-meta installed before the marker existed: an unmarked copy
 # of one is still managed, converges, and gains the marker.
 LEGACY_UNMARKED_SKILLS = ("env-sync",)
+# A <name>-RULE.md template installs as <config dir>/rules/<name>.md, a user
+# rule that Claude Code loads in every session of that config dir. Its marker
+# works like the skill marker; Claude Code strips the HTML comment before the
+# rule reaches the model.
+RULE_TEMPLATE_SUFFIX = "-RULE.md"
+RULE_OWNERSHIP_MARKER = (
+    "<!-- workspace-meta managed rule: make sync replaces this file -->"
+)
+RULE_KEPT = "rule owned outside workspace-meta"
 # Discovery skips a ~/.claude-* name that looks like a copy or backup of a
 # config dir: a "-", "_" or "." separated part that is a copy word or starts
 # with a backup prefix, a "~", or a date at the end such as 20261017. An
@@ -1448,8 +1457,8 @@ def select_claude_config_dirs(
     return resolve_claude_config_dirs(list(found)), skipped
 
 
-def has_skill_ownership_marker(content: str) -> bool:
-    """Whether the first line after the YAML frontmatter is the ownership marker.
+def has_ownership_marker(content: str, marker: str) -> bool:
+    """Whether the first line after the YAML frontmatter is ``marker``.
 
     Without frontmatter the marker must be the first line. An unclosed
     frontmatter has no line after it, so it never carries the marker.
@@ -1461,41 +1470,114 @@ def has_skill_ownership_marker(content: str) -> bool:
         if "---" not in lines[1:]:
             return False
         start = lines.index("---", 1) + 1
-    return start < len(lines) and lines[start] == SKILL_OWNERSHIP_MARKER
+    return start < len(lines) and lines[start] == marker
 
 
-def claude_skills(templates: list[Path]) -> tuple[tuple[str, Path], ...]:
-    """Map each ``<name>-SKILL.md`` template to the skill name it installs as."""
+def has_skill_ownership_marker(content: str) -> bool:
+    return has_ownership_marker(content, SKILL_OWNERSHIP_MARKER)
 
-    skills: dict[str, Path] = {}
+
+def _managed_templates(
+    templates: list[Path], kind: str, suffix: str, marker: str
+) -> tuple[tuple[str, Path], ...]:
+    """Map each ``<name><suffix>`` template to the name it installs as."""
+
+    named: dict[str, Path] = {}
     for template in templates:
-        name = template.name.removesuffix(SKILL_TEMPLATE_SUFFIX)
+        name = template.name.removesuffix(suffix)
         if name == template.name or not SKILL_NAME_PATTERN.fullmatch(name):
             raise SyncError(
-                f"skill template must be named <name>{SKILL_TEMPLATE_SUFFIX} "
+                f"{kind} template must be named <name>{suffix} "
                 f"with a lowercase hyphenated name: {template}"
             )
-        if name in skills:
+        if name in named:
             raise SyncError(
-                f"skill templates {skills[name]} and {template} both install {name}"
+                f"{kind} templates {named[name]} and {template} both install {name}"
             )
         if not template.is_file():
             raise SyncError(f"managed file template is missing: {template}")
         # An installed copy without the marker would be kept as foreign on
         # the next run, so a template must carry it.
-        if not has_skill_ownership_marker(read_text(template)):
+        if not has_ownership_marker(read_text(template), marker):
             raise SyncError(
-                "skill template must carry the ownership marker as the first "
+                f"{kind} template must carry the ownership marker as the first "
                 f"line after its frontmatter: {template}"
             )
-        skills[name] = template
-    return tuple(skills.items())
+        named[name] = template
+    return tuple(named.items())
+
+
+def claude_skills(templates: list[Path]) -> tuple[tuple[str, Path], ...]:
+    """Map each ``<name>-SKILL.md`` template to the skill name it installs as."""
+
+    return _managed_templates(
+        templates, "skill", SKILL_TEMPLATE_SUFFIX, SKILL_OWNERSHIP_MARKER
+    )
+
+
+def claude_rules(templates: list[Path]) -> tuple[tuple[str, Path], ...]:
+    """Map each ``<name>-RULE.md`` template to the rule name it installs as."""
+
+    return _managed_templates(
+        templates, "rule", RULE_TEMPLATE_SUFFIX, RULE_OWNERSHIP_MARKER
+    )
+
+
+def _plan_managed_file(
+    kind: str,
+    label: str,
+    path: Path,
+    template: Path,
+    marker: str,
+    kept: str,
+    legacy: bool,
+) -> tuple[ManagedArea, PlannedUpdate | None]:
+    """Plan one whole file that workspace-meta installs in a config dir."""
+
+    current = _render_area(label, lambda: read_text(path))
+    exists = path.exists()
+    if not exists:
+        current_value = "managed file not present"
+    elif has_ownership_marker(current, marker):
+        current_value = _sha256_value(current)
+    elif legacy:
+        current_value = (
+            f"legacy unmarked workspace-meta {kind}, {_sha256_value(current)}"
+        )
+    else:
+        # A same-named file of the operator's own, like a foreign statusLine:
+        # never written, reported, and no other area blocks.
+        return (
+            ManagedArea(
+                label,
+                path,
+                False,
+                kept,
+                "not managed here",
+                "kept unchanged",
+                kept=kept,
+            ),
+            None,
+        )
+    result, _ = _render_area(label, lambda: render_managed_file(template, path))
+    return (
+        ManagedArea(
+            label,
+            path,
+            result != current,
+            f"workspace-meta-owned {kind} file",
+            _sha256_value(result),
+            current_value,
+        ),
+        PlannedUpdate(path, exists, current, result),
+    )
 
 
 def _plan_claude_config_dir(
     args: argparse.Namespace,
     config_dir: Path,
     skills: tuple[tuple[str, Path], ...],
+    rules: tuple[tuple[str, Path], ...],
 ) -> tuple[list[ManagedArea], list[PlannedUpdate]]:
     shown = display_path(config_dir)
     settings_path = config_dir / "settings.json"
@@ -1575,51 +1657,36 @@ def _plan_claude_config_dir(
         PlannedUpdate(settings_path, settings_path.exists(), current, result)
     ]
 
-    for name, template in skills:
-        skill_path = config_dir / "skills" / name / "SKILL.md"
-        skill_label = f"skill {name} [{shown}]"
-        skill_current = _render_area(skill_label, lambda: read_text(skill_path))
-        skill_exists = skill_path.exists()
-        if not skill_exists:
-            current_value = "managed file not present"
-        elif has_skill_ownership_marker(skill_current):
-            current_value = _sha256_value(skill_current)
-        elif name in LEGACY_UNMARKED_SKILLS:
-            current_value = (
-                "legacy unmarked workspace-meta skill, "
-                f"{_sha256_value(skill_current)}"
-            )
-        else:
-            # A same-named skill of the operator's own, like a foreign
-            # statusLine: never written, reported, and no other area blocks.
-            areas.append(
-                ManagedArea(
-                    skill_label,
-                    skill_path,
-                    False,
-                    SKILL_KEPT,
-                    "not managed here",
-                    "kept unchanged",
-                    kept=SKILL_KEPT,
-                )
-            )
-            continue
-        skill_result, _ = _render_area(
-            skill_label, lambda: render_managed_file(template, skill_path)
+    managed_files = [
+        (
+            "skill",
+            name,
+            config_dir / "skills" / name / "SKILL.md",
+            template,
+            SKILL_OWNERSHIP_MARKER,
+            SKILL_KEPT,
+            name in LEGACY_UNMARKED_SKILLS,
         )
-        areas.append(
-            ManagedArea(
-                skill_label,
-                skill_path,
-                skill_result != skill_current,
-                "workspace-meta-owned skill file",
-                _sha256_value(skill_result),
-                current_value,
-            )
+        for name, template in skills
+    ] + [
+        (
+            "rule",
+            name,
+            config_dir / "rules" / f"{name}.md",
+            template,
+            RULE_OWNERSHIP_MARKER,
+            RULE_KEPT,
+            False,
         )
-        updates.append(
-            PlannedUpdate(skill_path, skill_exists, skill_current, skill_result)
+        for name, template in rules
+    ]
+    for kind, name, path, template, marker, kept, legacy in managed_files:
+        area, update = _plan_managed_file(
+            kind, f"{kind} {name} [{shown}]", path, template, marker, kept, legacy
         )
+        areas.append(area)
+        if update is not None:
+            updates.append(update)
     return areas, updates
 
 
@@ -1655,12 +1722,15 @@ def build_sync_plan(
     )
 
     skills = claude_skills(args.claude_skill_templates)
+    rules = claude_rules(args.claude_rule_templates)
     claude_areas: list[ManagedArea] = []
     claude_updates: list[PlannedUpdate] = []
     if config_dirs is None:
         config_dirs, _ = select_claude_config_dirs(args)
     for config_dir in config_dirs:
-        dir_areas, dir_updates = _plan_claude_config_dir(args, config_dir, skills)
+        dir_areas, dir_updates = _plan_claude_config_dir(
+            args, config_dir, skills, rules
+        )
         claude_areas.extend(dir_areas)
         claude_updates.extend(dir_updates)
 
@@ -1989,6 +2059,19 @@ def parse_args() -> argparse.Namespace:
         help=(
             "<name>-SKILL.md template installed as DIR/skills/<name>/SKILL.md; "
             "an installed file without the ownership marker is kept"
+        ),
+    )
+    parser.add_argument(
+        "--claude-rule-template",
+        dest="claude_rule_templates",
+        action="append",
+        default=[],
+        type=Path,
+        metavar="PATH",
+        help=(
+            "<name>-RULE.md template installed as DIR/rules/<name>.md, a user "
+            "rule loaded in every session; an installed file without the "
+            "ownership marker is kept"
         ),
     )
     parser.add_argument(

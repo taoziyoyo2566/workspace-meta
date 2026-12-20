@@ -161,7 +161,7 @@ class SessionDigestTests(unittest.TestCase):
         file_edit = self.events("file-edit")[0]
         prior = {m["module"]: m["prior_extent"] for m in file_edit["modules"]}
         self.assertEqual(prior["file-checks.md"], "lines 1-60")
-        self.assertEqual(prior["verification.md"], "never")
+        self.assertEqual(prior["verification.md"], "none")
         self.assertEqual(self.events("tmp-write")[0]["detail"], "Write /tmp/notes/x.md")
         self.assertEqual(self.reach["modules"]["temporary-files.md"]["read_before_first_event"],
                          False)
@@ -219,6 +219,129 @@ class SessionDigestTests(unittest.TestCase):
         self.assertTrue(named)
         self.assertEqual(named - routed, set())
         self.assertEqual(routed - set(DIGEST.KNOWN_MODULES), set())
+
+
+RULES_DIR = "/home/op/workspace/.agents/rules"
+
+
+def loaded(ts: str, *paths: str) -> dict:
+    return {"type": "attachment", "timestamp": ts, "cwd": CWD,
+            "attachment": {"type": "instructions", "files": [
+                {"path": p, "type": "User", "content": "x"} for p in paths]}}
+
+
+def with_uuid(record: dict, uuid: str) -> dict:
+    return {**record, "uuid": uuid}
+
+
+def compaction(ts: str, *kept: str, trigger: str = "auto") -> list[dict]:
+    return [{"type": "system", "subtype": "compact_boundary", "timestamp": ts, "cwd": CWD,
+             "compactMetadata": {"trigger": trigger,
+                                 "preservedMessages": {"uuids": list(kept)}}},
+            {"type": "user", "timestamp": ts, "cwd": CWD, "isCompactSummary": True,
+             "message": {"role": "user", "content": "This session is being continued."}}]
+
+
+LOAD_RECORDS = [
+    operator("first request", "2026-12-20T08:00:00Z"),
+    with_uuid(loaded("2026-12-20T08:00:00Z", "/home/op/.claude-x/rules/workspace-meta.md",
+                     f"{RULES_DIR}/requests.md", f"{RULES_DIR}/reasoning.md",
+                     "/home/op/workspace/CLAUDE.md"), "u-load"),
+    with_uuid(tool("Read", "2026-12-20T08:00:01Z", file_path=f"{RULES_DIR}/requests.md"),
+              "u-read-requests"),
+    with_uuid(tool("Read", "2026-12-20T08:00:02Z",
+                   file_path=f"{RULES_DIR}/claude-runtime.md"), "u-read-runtime"),
+    tool("AskUserQuestion", "2026-12-20T08:00:03Z", questions=[]),
+    # The compaction keeps only the claude-runtime.md read verbatim.
+    *compaction("2026-12-20T08:30:00Z", "u-read-runtime"),
+    tool("AskUserQuestion", "2026-12-20T08:30:01Z", questions=[]),
+    with_uuid(loaded("2026-12-20T08:30:02Z", f"{RULES_DIR}/requests.md"), "u-reload"),
+    tool("AskUserQuestion", "2026-12-20T08:30:03Z", questions=[]),
+    operator("second request", "2026-12-20T09:00:00Z"),
+]
+
+
+class LoadedAndCompactedTests(unittest.TestCase):
+    """Reach follows what the context holds: loads count, a compaction ends them."""
+
+    def setUp(self) -> None:
+        self.parsed = DIGEST.parse_transcript(json.dumps(r) + "\n" for r in LOAD_RECORDS)
+        self.reach = DIGEST.analyze_reach(self.parsed)
+
+    def prior_reads(self, module: str) -> list[int]:
+        return [next(m["prior_reads"] for m in e["modules"] if m["module"] == module)
+                for e in self.reach["events"] if e["kind"] == "ask-operator"]
+
+    def test_compact_summary_is_not_an_operator_turn(self) -> None:
+        self.assertEqual([t["prompt"] for t in self.parsed["turns"]],
+                         ["first request", "second request"])
+        lines = "\n".join(self.parsed["turns"][0]["lines"])
+        self.assertIn("COMPACTION (auto)", lines)
+        self.assertIn("COMPACT SUMMARY: This session is being continued.", lines)
+        self.assertIn(
+            "INSTRUCTIONS LOADED: workspace-meta.md, requests.md, reasoning.md, CLAUDE.md",
+            lines)
+
+    def test_a_compaction_ends_loads_and_reads_except_those_it_keeps(self) -> None:
+        self.assertEqual(self.prior_reads("requests.md"), [2, 0, 1])
+        self.assertEqual(self.prior_reads("claude-runtime.md"), [1, 1, 1])
+        self.assertTrue(self.reach["modules"]["requests.md"]["read_before_first_event"])
+        self.assertEqual(self.reach["modules"]["requests.md"]["reads"], 3)
+        self.assertEqual(self.reach["modules"]["requests.md"]["extent"], "full")
+        loads = {(r["kind"], r["target"], r["extent_text"])
+                 for r in self.reach["reads"] if r["tool"] == "instructions"}
+        self.assertEqual(loads, {
+            ("rule", "requests.md", "loaded"),
+            ("rule", "reasoning.md", "loaded"),
+            ("adapter", "/home/op/workspace/CLAUDE.md", "loaded"),
+        })
+
+    def test_reach_report_names_loaded_files(self) -> None:
+        text = DIGEST.render_reach(self.reach)
+        self.assertIn("counts as loaded (tool `instructions`)", text)
+        self.assertIn("| T01 | instructions | rule | requests.md | loaded |", text)
+        self.assertIn("| In context at first event |", text)
+        self.assertIn("Modules (reads in context: extent)", text)
+
+    def test_a_read_compacted_away_is_not_in_context_at_the_first_event(self) -> None:
+        records = [
+            operator("first request", "2026-12-20T08:00:00Z"),
+            with_uuid(tool("Read", "2026-12-20T08:00:01Z",
+                           file_path=f"{RULES_DIR}/temporary-files.md"), "u-read-tmp"),
+            *compaction("2026-12-20T08:30:00Z"),
+            tool("Write", "2026-12-20T08:30:01Z", file_path="/tmp/x.md", content="x"),
+        ]
+        reach = DIGEST.analyze_reach(
+            DIGEST.parse_transcript(json.dumps(r) + "\n" for r in records))
+        module = reach["modules"]["temporary-files.md"]
+        self.assertEqual(module["first_read_turn"], "T01")
+        self.assertIs(module["read_before_first_event"], False)
+        event = next(e for e in reach["events"] if e["kind"] == "tmp-write")
+        self.assertEqual([(m["prior_reads"], m["prior_extent"]) for m in event["modules"]],
+                         [(0, "none")])
+
+    def test_command_output_and_task_reports_do_not_open_turns(self) -> None:
+        # A manual /compact: the command is the operator's; its output, the
+        # caveat, and a background task's report are not.
+        records = [
+            operator("first request", "2026-12-20T08:00:00Z"),
+            *compaction("2026-12-20T08:10:00Z", trigger="manual"),
+            {"type": "user", "timestamp": "2026-12-20T08:10:00Z", "cwd": CWD, "isMeta": True,
+             "message": {"role": "user", "content": "<local-command-caveat>Caveat.</local-command-caveat>"}},
+            operator("<command-name>/compact</command-name>", "2026-12-20T08:10:00Z"),
+            operator("<local-command-stdout>Compacted</local-command-stdout>", "2026-12-20T08:10:01Z"),
+            operator("<task-notification>\n<task-id>t1</task-id>\n</task-notification>",
+                     "2026-12-20T08:11:00Z"),
+            operator("next request", "2026-12-20T08:12:00Z"),
+        ]
+        parsed = DIGEST.parse_transcript(json.dumps(r) + "\n" for r in records)
+        self.assertEqual([t["prompt"] for t in parsed["turns"]],
+                         ["first request", "<command-name>/compact</command-name>",
+                          "next request"])
+        compact_turn = "\n".join(parsed["turns"][1]["lines"])
+        self.assertIn("META(injected): <local-command-stdout>Compacted", compact_turn)
+        self.assertIn("META(injected): <task-notification>", compact_turn)
+        self.assertIn("COMPACTION (manual)", "\n".join(parsed["turns"][0]["lines"]))
 
 
 if __name__ == "__main__":

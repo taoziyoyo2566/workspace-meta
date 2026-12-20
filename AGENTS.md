@@ -72,13 +72,15 @@ governance.
   and verified on each host. Release tags are annotated, unsigned, and named
   `v<MAJOR>.<MINOR>.<PATCH>`; the first is `v1.0.0`. Its modules, for version
   numbers: the rules and adapters, the host sync with its templates, the
-  SessionStart evaluator, the status line, the managed skills, the rule-eval
-  harness, the documentation gate, and the change-flow bundle script; a new
-  rule, rule owner, or skill is an improvement inside one of them.
+  SessionStart evaluator, the status line, the managed skills and user rule,
+  the rule-eval harness, the documentation gate, and the change-flow bundle
+  script; a new rule, rule owner, or skill is an improvement inside one of
+  them.
 - Compatibility surface: the managed host surfaces (the marked Codex blocks,
-  the Claude SessionStart group and status line, the declared preference
-  fields), the `make` targets, and the rule file names that adapters and
-  projects route to. Rule wording inside an owner is not part of it.
+  the Claude SessionStart group, status line, and managed user rule, the
+  declared preference fields), the `make` targets, and the rule file names
+  that adapters, projects, and the managed user rule route to or import. Rule
+  wording inside an owner is not part of it.
 - Status surface: `git -C ~/workspace describe --match 'v[0-9]*'` on each
   host. No rollback procedure is written yet: the notes name the rollback
   target, and a bad release is fixed forward (`releases.md` Fixes) and each

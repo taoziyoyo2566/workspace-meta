@@ -18,6 +18,13 @@ SKILL_NAMES = tuple(
     )
 )
 SKILL_MARKER = "<!-- workspace-meta managed skill: make sync replaces this file -->"
+RULE_NAMES = tuple(
+    sorted(
+        template.name.removesuffix("-RULE.md")
+        for template in (ROOT / ".agents" / "host-templates").glob("*-RULE.md")
+    )
+)
+RULE_MARKER = "<!-- workspace-meta managed rule: make sync replaces this file -->"
 
 
 class BootstrapLocalTests(unittest.TestCase):
@@ -103,10 +110,15 @@ class BootstrapLocalTests(unittest.TestCase):
             text=True,
         ).stdout.strip()
 
-    def assert_skills(self, directory: Path) -> None:
+    def assert_installed(self, directory: Path) -> None:
+        templates = self.repo / ".agents" / "host-templates"
         for name in SKILL_NAMES:
             installed = directory / "skills" / name / "SKILL.md"
-            template = self.repo / ".agents" / "host-templates" / f"{name}-SKILL.md"
+            template = templates / f"{name}-SKILL.md"
+            self.assertEqual(installed.read_bytes(), template.read_bytes(), installed)
+        for name in RULE_NAMES:
+            installed = directory / "rules" / f"{name}.md"
+            template = templates / f"{name}-RULE.md"
             self.assertEqual(installed.read_bytes(), template.read_bytes(), installed)
 
     def assert_untouched(self, directory: Path) -> None:
@@ -116,6 +128,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
     def test_discovery_picks_relocated_dirs_and_skips_backup_copies(self) -> None:
         self.assertTrue(SKILL_NAMES)
+        self.assertEqual(RULE_NAMES, ("workspace-meta",))
         team = self.config_dir(".claude-work")
         backup = self.config_dir(".claude-work.bak-20261017")
 
@@ -134,7 +147,7 @@ class BootstrapLocalTests(unittest.TestCase):
         )
         for directory in (self.home / ".claude", team):
             self.assertTrue((directory / "settings.json").is_file())
-            self.assert_skills(directory)
+            self.assert_installed(directory)
         self.assert_untouched(backup)
         self.assertTrue((self.codex_home / "AGENTS.md").is_file())
         self.assertTrue((self.codex_home / "config.toml").is_file())
@@ -159,7 +172,7 @@ class BootstrapLocalTests(unittest.TestCase):
         )
         for directory in (spaced, self.home / ".claude-x"):
             self.assertTrue((directory / "settings.json").is_file())
-            self.assert_skills(directory)
+            self.assert_installed(directory)
         self.assertFalse((self.home / ".claude").exists())
         self.assert_untouched(team)
         self.assertFalse((self.repo / "~").exists())
@@ -178,7 +191,7 @@ class BootstrapLocalTests(unittest.TestCase):
         self.assertIn("skipped safe agent configuration synchronization", completed.stderr)
         self.assertNotIn("discovery needs Python", completed.stderr)
         for directory in (first, spaced):
-            self.assert_skills(directory)
+            self.assert_installed(directory)
         self.assertEqual(
             (first / "settings.json").read_text(encoding="utf-8"), '{"model": "host"}\n'
         )
@@ -193,7 +206,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("discovery needs Python", completed.stderr)
-        self.assert_skills(self.home / ".claude")
+        self.assert_installed(self.home / ".claude")
         self.assertFalse((self.home / ".claude" / "settings.json").exists())
         self.assert_untouched(team)
 
@@ -203,8 +216,8 @@ class BootstrapLocalTests(unittest.TestCase):
         completed = self.run_bootstrap("~:~/.claude-x")
 
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assert_skills(self.home)
-        self.assert_skills(self.home / ".claude-x")
+        self.assert_installed(self.home)
+        self.assert_installed(self.home / ".claude-x")
         self.assertFalse((self.repo / "~").exists())
 
     def test_relative_or_space_separated_dirs_are_refused_before_any_write(
@@ -320,6 +333,83 @@ class BootstrapLocalTests(unittest.TestCase):
                 self.assertEqual(self.snapshot(), before)
                 self.assertRegex(second.stdout, kept)
 
+    def test_foreign_rule_is_kept_on_both_paths(self) -> None:
+        # A same-named rule without the marker is the operator's own.
+        for python in ("available", "missing"):
+            with self.subTest(python=python):
+                if python == "missing":
+                    self.stub_python_away()
+                directory = self.home / f".claude-{python}"
+                foreign = directory / "rules" / "workspace-meta.md"
+                foreign.parent.mkdir(parents=True)
+                foreign.write_text("# my own rule\n", encoding="utf-8")
+
+                completed = self.run_bootstrap(str(directory))
+
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(foreign.read_text(encoding="utf-8"), "# my own rule\n")
+                if python == "available":
+                    kept = re.compile(
+                        rf"(?m)^rule workspace-meta \[~/\.claude-{python}\]:\s+"
+                        r"kept: rule owned outside workspace-meta$"
+                    )
+                else:
+                    kept = re.compile(
+                        re.escape(
+                            "kept workspace-meta rule owned outside workspace-meta: "
+                            f"{foreign}"
+                        )
+                    )
+                self.assertRegex(completed.stdout, kept)
+
+    def test_fallback_converges_a_marked_rule_that_differs(self) -> None:
+        # A marked rule is workspace-meta's: the fallback replaces an older
+        # template's copy and, like the engine, reads a CRLF file or one
+        # without a final newline as marked.
+        self.stub_python_away()
+        template = self.repo / ".agents" / "host-templates" / "workspace-meta-RULE.md"
+        current = template.read_text(encoding="utf-8")
+        for name, text in (
+            ("stale", current + "@~/workspace/.agents/rules/planning.md\n"),
+            ("crlf", current.replace("\n", "\r\n")),
+            ("no-final-newline", RULE_MARKER),
+        ):
+            with self.subTest(name=name):
+                installed = self.home / f".claude-{name}" / "rules" / "workspace-meta.md"
+                installed.parent.mkdir(parents=True)
+                installed.write_bytes(text.encode())
+
+                completed = self.run_bootstrap(str(installed.parent.parent))
+
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(installed.read_bytes(), template.read_bytes())
+
+    def test_rule_templates_are_validated_like_the_engine_before_any_write(
+        self,
+    ) -> None:
+        templates = self.repo / ".agents" / "host-templates"
+        for python in ("available", "missing"):
+            if python == "missing":
+                self.stub_python_away()
+            for name, text, message in (
+                ("Bad_Name-RULE.md", f"{RULE_MARKER}\n# bad\n", "lowercase hyphenated name"),
+                ("unmarked-RULE.md", "# unmarked\n", "ownership marker"),
+                ("skill-marked-RULE.md", f"{SKILL_MARKER}\n# wrong marker\n", "ownership marker"),
+            ):
+                with self.subTest(template=name, python=python):
+                    bad = templates / name
+                    bad.write_text(text, encoding="utf-8")
+                    try:
+                        completed = self.run_bootstrap()
+                    finally:
+                        bad.unlink()
+
+                    self.assertEqual(completed.returncode, 2)
+                    self.assertIn("rule template", completed.stderr)
+                    self.assertIn(message, completed.stderr)
+                    self.assertEqual(list(self.home.iterdir()), [])
+                    self.assertEqual(self.hooks_path(), "")
+
     def test_second_run_is_idempotent(self) -> None:
         self.config_dir(".claude-work")
         for python in ("available", "missing"):
@@ -339,6 +429,7 @@ class BootstrapLocalTests(unittest.TestCase):
                 else:
                     self.assertNotIn("installed", second.stdout)
                     self.assertIn("skill already current", second.stdout)
+                    self.assertIn("rule already current", second.stdout)
 
 
 if __name__ == "__main__":

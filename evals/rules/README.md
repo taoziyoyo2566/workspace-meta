@@ -105,10 +105,15 @@ whether a long session reads a module, or how a runtime mechanic behaves, such
 as the Claude Code Bash tool ignoring `set -e` across lines. Check those by
 auditing a later real session's transcript:
 `python3 scripts/session_digest.py <transcript.jsonl> <out dir>` writes, with
-a per-turn digest, a reach report of which rule modules were read and how much
-before the events that route to them, and flags multi-line commands that rely
-on `set -e`. The output holds project content and stays outside the
-repository.
+a per-turn digest, a reach report of which rule modules were read or loaded,
+how much, and which were still in context at the events that route to them (a
+compaction ends earlier reads and loads except in the messages it keeps), and
+flags multi-line commands that rely on `set -e`. The output holds project
+content and stays outside the repository.
+
+A replay loads project settings and rules only, which leaves out user rules.
+So in a replay `requests.md` and `reasoning.md` are read on demand, while a
+synced Claude session loads both through the managed user rule.
 
 ## Deciding
 

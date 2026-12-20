@@ -11,10 +11,13 @@ like the transcript it comes from.
 
 The reach report lists every read of a `.agents/rules/` module or an adapter
 (`CLAUDE.md`, `AGENTS.md`, `CLAUDE.local.md`) by the Read tool or by a shell
-command that prints it (cat, sed, head, tail, grep); the events, read
+command that prints it (cat, sed, head, tail, grep), and every such file that
+a transcript's `instructions` entry lists as loaded; the events, read
 mechanically from tool calls, that the adapters route to a module; whether
-each routed module had been read before the event and how much of it; and each
-multi-line Bash command that enables errexit and then runs further lines.
+each routed module was in context at the event and how much of it, where a
+compaction ends what was read or loaded before it except in the recent
+messages it keeps; and each multi-line Bash command that enables errexit and
+then runs further lines.
 Event detection and shell parsing are heuristics: a gap is a lead to read the
 turn, not a verdict.
 """
@@ -66,6 +69,17 @@ KNOWN_MODULES: tuple[str, ...] = (
 
 ADAPTER_NAMES = {"CLAUDE.md", "AGENTS.md", "CLAUDE.local.md"}
 HANDLED_TYPES = {"user", "assistant", "system", "attachment"}
+# Context changes the transcript records outside tool use, kept as pseudo-calls
+# in sequence with the tool calls: an `instructions` attachment lists the files
+# Claude Code loaded, at session start and after a compaction, including those
+# a user rule imports; a compaction boundary summarizes away what was read or
+# loaded before it, except in the recent messages it keeps verbatim.
+LOADED_CALL = "instructions"
+COMPACTION_CALL = "compaction"
+# User records that Claude Code writes itself, not the operator: a local
+# command's output and a background task's report. They stay inside the turn.
+NOT_OPERATOR = ("<local-command-stdout>", "<local-command-stderr>", "<bash-stdout>",
+                "<bash-stderr>", "<task-notification>")
 DELEGATION_TOOLS = {"Agent", "Task", "Workflow"}
 EDIT_TOOLS = {"Edit", "Write", "NotebookEdit", "MultiEdit"}
 SEPARATORS = {"&&", "||", ";", "|", "&", "(", ")", "|&", ";;", "{", "}"}
@@ -553,7 +567,9 @@ def parse_transcript(lines: Iterable[str]) -> dict:
         if t == "user":
             msg = r.get("message", {})
             content = msg.get("content")
-            if isinstance(content, str) and not r.get("isMeta"):
+            if (isinstance(content, str) and not r.get("isMeta")
+                    and not r.get("isCompactSummary")
+                    and not content.lstrip().startswith(NOT_OPERATOR)):
                 cur = {"id": f"T{len(turns) + 1:02d}", "start": ts, "prompt": content,
                        "lines": [], "tools": collections.Counter(),
                        "assistant_chars": 0, "assistant_texts": 0, "duration_ms": 0,
@@ -563,7 +579,10 @@ def parse_transcript(lines: Iterable[str]) -> dict:
                 continue
             if cur is None:
                 continue
-            if r.get("isMeta"):
+            if r.get("isCompactSummary"):
+                cur["lines"].append(f"[{ts}] COMPACT SUMMARY: {clip(text_of(content), 300)}")
+                continue
+            if r.get("isMeta") or isinstance(content, str):
                 cur["lines"].append(f"[{ts}] META(injected): {clip(text_of(content), 300)}")
                 continue
             for c in content if isinstance(content, list) else []:
@@ -587,7 +606,8 @@ def parse_transcript(lines: Iterable[str]) -> dict:
                     cur["tools"][name] += 1
                     inp = c.get("input", {}) or {}
                     calls.append({"seq": len(calls), "turn": cur["id"], "ts": ts,
-                                  "name": name, "input": inp, "cwd": r.get("cwd") or ""})
+                                  "name": name, "input": inp, "cwd": r.get("cwd") or "",
+                                  "uuid": r.get("uuid")})
                     if name == "Bash":
                         desc = inp.get("description", "")
                         cur["lines"].append(
@@ -600,11 +620,30 @@ def parse_transcript(lines: Iterable[str]) -> dict:
                         cur["lines"].append(f"[{ts}] TOOL_USE {name}: {clip(inp, 500)}")
         elif t == "system" and cur is not None and r.get("subtype") == "turn_duration":
             cur["duration_ms"] += r.get("durationMs") or 0
-        elif t == "attachment" and cur is not None:
-            at = (r.get("attachment") or {}).get("type")
-            if at in ("hook_additional_context", "hook_system_message",
-                      "ultra_effort_enter", "silent_turn_reminder"):
-                cur["lines"].append(f"[{ts}] ATTACHMENT {at}: {clip((r.get('attachment') or {}), 300)}")
+        elif t == "system" and r.get("subtype") == "compact_boundary":
+            kept = ((r.get("compactMetadata") or {}).get("preservedMessages") or {})
+            calls.append({"seq": len(calls), "turn": cur["id"] if cur else "T00", "ts": ts,
+                          "name": COMPACTION_CALL,
+                          "input": {"preserved": list(kept.get("uuids") or [])},
+                          "cwd": r.get("cwd") or "", "uuid": r.get("uuid")})
+            if cur is not None:
+                trigger = (r.get("compactMetadata") or {}).get("trigger") or "?"
+                cur["lines"].append(f"[{ts}] COMPACTION ({trigger})")
+        elif t == "attachment":
+            att = r.get("attachment") or {}
+            at = att.get("type")
+            if at == "instructions":
+                files = [f["path"] for f in att.get("files") or []
+                         if isinstance(f, dict) and f.get("path")]
+                calls.append({"seq": len(calls), "turn": cur["id"] if cur else "T00", "ts": ts,
+                              "name": LOADED_CALL, "input": {"files": files},
+                              "cwd": r.get("cwd") or "", "uuid": r.get("uuid")})
+                if cur is not None:
+                    names = ", ".join(posixpath.basename(f) for f in files)
+                    cur["lines"].append(f"[{ts}] INSTRUCTIONS LOADED: {names}")
+            elif cur is not None and at in ("hook_additional_context", "hook_system_message",
+                                            "ultra_effort_enter", "silent_turn_reminder"):
+                cur["lines"].append(f"[{ts}] ATTACHMENT {at}: {clip(att, 300)}")
     return {"turns": turns, "calls": calls, "skipped_record_types": dict(skipped),
             "sidechain_records": sidechain, "invalid_lines": invalid}
 
@@ -645,12 +684,25 @@ def analyze_reach(parsed: dict) -> dict:
     events: list[dict] = []
     errexit: list[dict] = []
     by_module: dict[str, list[dict]] = collections.defaultdict(list)
+    # What the context holds: reads and loads since the last compaction.
+    available: dict[str, list[dict]] = collections.defaultdict(list)
     for call in parsed["calls"]:
         name, inp, cwd = call["name"], call["input"], call["cwd"]
         base = {"turn": call["turn"], "seq": call["seq"], "tool": name}
         call_reads: list[tuple[str, str, dict]] = []
         call_events: list[tuple[str, str]] = []
-        if name == "Read" and inp.get("file_path"):
+        if name == COMPACTION_CALL:
+            # Only what the compaction kept verbatim stays in context.
+            kept = set(inp.get("preserved") or ())
+            for module in list(available):
+                available[module] = [r for r in available[module] if r["uuid"] in kept]
+            continue
+        if name == LOADED_CALL:
+            for path in inp.get("files", []):
+                hit = classify(resolve(path, cwd))
+                if hit:
+                    call_reads.append((hit[0], hit[1], {"kind": "loaded"}))
+        elif name == "Read" and inp.get("file_path"):
             hit = classify(resolve(inp["file_path"], cwd))
             if hit:
                 call_reads.append((hit[0], hit[1], read_tool_extent(inp)))
@@ -675,16 +727,17 @@ def analyze_reach(parsed: dict) -> dict:
         # read usually precedes the action it informs.
         for kind, target, extent in call_reads:
             rec = {**base, "kind": kind, "target": target, "extent": extent,
-                   "extent_text": describe_extent(extent)}
+                   "extent_text": describe_extent(extent), "uuid": call.get("uuid")}
             reads.append(rec)
             if kind == "rule":
                 by_module[target].append(rec)
+                available[target].append(rec)
         for kind, detail in call_events:
             mods = []
             for m in ROUTES[kind]:
-                prior = [r["extent"] for r in by_module.get(m, [])]
+                prior = [r["extent"] for r in available.get(m, [])]
                 mods.append({"module": m, "prior_reads": len(prior),
-                             "prior_extent": summarize_extents(prior)})
+                             "prior_extent": summarize_extents(prior) if prior else "none"})
             events.append({**base, "kind": kind, "detail": clip(detail, 120),
                            "modules": mods})
     modules: dict[str, dict] = {}
@@ -693,14 +746,16 @@ def analyze_reach(parsed: dict) -> dict:
         rs = by_module.get(m, [])
         evs = [e for e in events if m in ROUTES[e["kind"]]]
         first_event = evs[0] if evs else None
-        before = [r for r in rs if first_event and r["seq"] <= first_event["seq"]]
+        first_route = (next(x for x in first_event["modules"] if x["module"] == m)
+                       if first_event else None)
         modules[m] = {
             "reads": len(rs),
             "first_read_turn": rs[0]["turn"] if rs else None,
             "extent": summarize_extents([r["extent"] for r in rs]),
             "routed_events": len(evs),
             "first_event_turn": first_event["turn"] if first_event else None,
-            "read_before_first_event": bool(before) if first_event else None,
+            "read_before_first_event": (first_route["prior_reads"] > 0
+                                        if first_route else None),
         }
     return {"modules": modules, "reads": reads, "events": events, "errexit": errexit,
             "skipped_record_types": parsed["skipped_record_types"],
@@ -726,9 +781,12 @@ def _cell(s: Any) -> str:
 def render_reach(reach: dict) -> str:
     out = ["# Rule reach", "",
            "Heuristic: a gap is a lead to read the turn, not a verdict. "
-           "Adapters loaded at session start are not tool reads and do not appear.", "",
+           "A file that the transcript's `instructions` entry lists, such as an adapter "
+           "or a module a user rule imports, counts as loaded (tool `instructions`); "
+           "a compaction ends what was read or loaded before it, except in the recent "
+           "messages it keeps.", "",
            "## Modules", "",
-           "| Module | Reads | First read | Extent | Routed events | First event | Read before first event |",
+           "| Module | Reads | First read | Extent | Routed events | First event | In context at first event |",
            "|---|---|---|---|---|---|---|"]
     for m, d in reach["modules"].items():
         rb = {True: "yes", False: "**no**", None: "-"}[d["read_before_first_event"]]
@@ -739,7 +797,7 @@ def render_reach(reach: dict) -> str:
         out.append(f"| {r['turn']} | {r['tool']} | {r['kind']} | {_cell(r['target'])} "
                    f"| {r['extent_text']} |")
     out += ["", "## Routed events", "",
-            "| Turn | Event | Detail | Modules (prior reads: extent) |", "|---|---|---|---|"]
+            "| Turn | Event | Detail | Modules (reads in context: extent) |", "|---|---|---|---|"]
     for e in reach["events"]:
         mods = ", ".join(f"{m['module']} ({m['prior_reads']}: {m['prior_extent']})"
                          for m in e["modules"])

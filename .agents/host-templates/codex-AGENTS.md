@@ -77,10 +77,10 @@ not be copied into workspace-meta or a project.
 
 Workspace-meta owns this marked block, its marked Codex hook block, the shared
 rules, and, in every Claude config dir the operator uses, its dedicated Claude
-SessionStart group, marker-bearing status line, and managed skills. Text
-outside markers, model selection, project/hook trust, credentials,
-history, caches, databases, installed plugins/system skills, and executable
-approval history remain host-local.
+SessionStart group, marker-bearing status line, managed skills, and managed
+user rule. Text outside markers, model selection, project/hook trust,
+credentials, history, caches, databases, installed plugins/system skills, and
+executable approval history remain host-local.
 
 After workspace-meta governance changes, leave the repository reviewable and
 report uncommitted/unpushed state.

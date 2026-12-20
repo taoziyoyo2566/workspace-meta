@@ -115,6 +115,9 @@ layers and config dirs, project entry files, memory, asking the operator,
 delegation, and long unattended runs. When you delegate, set each agent's model
 and effort explicitly from the allocation that `.agents/rules/capabilities.md`
 Delegation makes, as `claude-runtime.md` Delegation describes. Workspace-meta
-installs its SessionStart check, its skills, and its status line where no other
-tool owns one into every Claude config dir the operator uses; everything else
-there stays host-local.
+installs its SessionStart check, its skills, its user rule, and its status line
+where no other tool owns one into every Claude config dir the operator uses;
+everything else there stays host-local. The user rule holds no rules of its
+own: it imports the main checkout's `requests.md` and `reasoning.md`. A
+session whose context already holds their text need not read them again,
+except to change or review either module.

@@ -23,7 +23,7 @@ committed — the installer lives in the repo, the generated host files do not):
     of absolute or ~/ paths; unset, the sync discovers ~/.claude plus every
     ~/.claude-* dir holding a .claude.json, skips names that look like a copy
     or backup, and prints both lists before it writes a config dir (without
-    Python, only the skills are installed, into ~/.claude when unset)
+    Python, only the skills and rules are installed, into ~/.claude when unset)
   - synchronizes managed blocks into Codex AGENTS.md and config.toml, and
     reconciles declared Codex preference fields while preserving host-local settings:
       * one shared, ordered status evaluator for Claude and Codex
@@ -31,10 +31,11 @@ committed — the installer lives in the repo, the generated host files do not):
       * workspace-meta freshness and uncommitted/unpushed work
       * env capability registry freshness (~/workspace/.agents/env/<host>.yml)
   - installs each .agents/host-templates/<name>-SKILL.md as
-    <claude dir>/skills/<name>/SKILL.md in every Claude config dir (an
-    existing SKILL.md without the workspace-meta ownership marker is another
-    owner's skill and is kept), and the Codex global routing
-    (~/.codex/AGENTS.md) from .agents/host-templates/
+    <claude dir>/skills/<name>/SKILL.md, and each <name>-RULE.md as
+    <claude dir>/rules/<name>.md, a user rule loaded in every session, in
+    every Claude config dir (an existing file without the workspace-meta
+    ownership marker is another owner's and is kept), and the Codex global
+    routing (~/.codex/AGENTS.md) from .agents/host-templates/
 
 --write-codex is retained as a compatibility alias; Codex managed blocks are now
 synchronized safely by default. Review/trust new or changed hooks with /hooks.
@@ -63,7 +64,7 @@ die() {
   exit 2
 }
 
-# ── Claude config dirs and skill templates (validated before any write) ─────
+# ── Claude config dirs and skill and rule templates (validated before any write)
 # CLAUDE_CONFIG_DIRS is colon-separated, so a dir name may contain spaces.
 # Unset or blank, the sync engine discovers the config dirs; the no-Python
 # fallback cannot, and uses ~/.claude.
@@ -102,16 +103,18 @@ else
   parse_claude_config_dirs "$HOME/.claude"
 fi
 
-# Each <name>-SKILL.md installs as <claude dir>/skills/<name>/SKILL.md; the
-# name and ownership-marker rules match the sync engine's, so both paths
-# accept the same set and keep the same skills.
+# Each <name>-SKILL.md installs as <claude dir>/skills/<name>/SKILL.md, and
+# each <name>-RULE.md as <claude dir>/rules/<name>.md; the name and
+# ownership-marker rules match the sync engine's, so both paths accept the
+# same set and keep the same files.
 skill_marker='<!-- workspace-meta managed skill: make sync replaces this file -->'
+rule_marker='<!-- workspace-meta managed rule: make sync replaces this file -->'
 # Installed before the marker existed; an unmarked copy is still managed.
 legacy_unmarked_skills=" env-sync "
 
 # True when the first line after the YAML frontmatter (or the first line,
-# without frontmatter) is the ownership marker.
-skill_has_marker() {
+# without frontmatter) of file $1 is the marker $2.
+file_has_marker() {
   local line first=true in_frontmatter=false
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%$'\r'}"
@@ -127,25 +130,37 @@ skill_has_marker() {
       fi
       continue
     fi
-    [ "$line" = "$skill_marker" ]
+    [ "$line" = "$2" ]
     return
   done < "$1"
   return 1
 }
 
+# Stops unless template $4 is named <name>$2 with a lowercase hyphenated name
+# and carries marker $3; $1 names the kind in the message.
+validate_template() {
+  local name="${4##*/}"
+  name="${name%"$2"}"
+  case "$name" in
+    ""|-*|*-|*--*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*)
+      die "$1 template must be named <name>$2 with a lowercase hyphenated name: $4"
+      ;;
+  esac
+  file_has_marker "$4" "$3" \
+    || die "$1 template must carry the ownership marker as the first line after its frontmatter: $4"
+}
+
 skill_templates=()
 for skill_template in "$repo_root"/.agents/host-templates/*-SKILL.md; do
   [ -f "$skill_template" ] || continue
-  skill_name="${skill_template##*/}"
-  skill_name="${skill_name%-SKILL.md}"
-  case "$skill_name" in
-    ""|-*|*-|*--*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*)
-      die "skill template must be named <name>-SKILL.md with a lowercase hyphenated name: $skill_template"
-      ;;
-  esac
-  skill_has_marker "$skill_template" \
-    || die "skill template must carry the ownership marker as the first line after its frontmatter: $skill_template"
+  validate_template skill -SKILL.md "$skill_marker" "$skill_template"
   skill_templates+=("$skill_template")
+done
+rule_templates=()
+for rule_template in "$repo_root"/.agents/host-templates/*-RULE.md; do
+  [ -f "$rule_template" ] || continue
+  validate_template rule -RULE.md "$rule_marker" "$rule_template"
+  rule_templates+=("$rule_template")
 done
 
 valid_git_email() {
@@ -195,6 +210,9 @@ if [ -n "$python_bin" ]; then
   for skill_template in ${skill_templates[@]+"${skill_templates[@]}"}; do
     claude_args+=(--claude-skill-template "$skill_template")
   done
+  for rule_template in ${rule_templates[@]+"${rule_templates[@]}"}; do
+    claude_args+=(--claude-rule-template "$rule_template")
+  done
   # Without an explicit list the engine discovers the config dirs itself.
   if [ "$claude_config_dirs_explicit" = true ]; then
     for claude_config_dir in "${claude_config_dirs[@]}"; do
@@ -213,7 +231,7 @@ if [ -n "$python_bin" ]; then
 else
   warn "Python 3.11+ with tomllib is unavailable; skipped safe agent configuration synchronization"
   if [ "$claude_config_dirs_explicit" = false ]; then
-    warn "config dir discovery needs Python; installing skills into ~/.claude only."
+    warn "config dir discovery needs Python; installing skills and rules into ~/.claude only."
     warn "  Set CLAUDE_CONFIG_DIRS (colon-separated) to name every Claude config dir."
   fi
   for claude_config_dir in "${claude_config_dirs[@]}"; do
@@ -223,7 +241,7 @@ else
       skill_file="$claude_config_dir/skills/$skill_name/SKILL.md"
       # A same-named skill without the marker belongs to its owner, as in
       # the sync engine; only a legacy unmarked env-sync is replaced.
-      if [ -f "$skill_file" ] && ! skill_has_marker "$skill_file"; then
+      if [ -f "$skill_file" ] && ! file_has_marker "$skill_file" "$skill_marker"; then
         case "$legacy_unmarked_skills" in
           *" $skill_name "*) ;;
           *)
@@ -238,6 +256,24 @@ else
         info "installed $skill_name skill without agent configuration validation: $skill_file"
       else
         info "$skill_name skill already current: $skill_file"
+      fi
+    done
+    for rule_template in ${rule_templates[@]+"${rule_templates[@]}"}; do
+      rule_name="${rule_template##*/}"
+      rule_name="${rule_name%-RULE.md}"
+      rule_file="$claude_config_dir/rules/$rule_name.md"
+      # A same-named rule without the marker belongs to its owner, as in the
+      # sync engine.
+      if [ -f "$rule_file" ] && ! file_has_marker "$rule_file" "$rule_marker"; then
+        info "kept $rule_name rule owned outside workspace-meta: $rule_file"
+        continue
+      fi
+      mkdir -p "$(dirname "$rule_file")"
+      if [ ! -f "$rule_file" ] || ! cmp -s "$rule_template" "$rule_file"; then
+        cp "$rule_template" "$rule_file"
+        info "installed $rule_name rule without agent configuration validation: $rule_file"
+      else
+        info "$rule_name rule already current: $rule_file"
       fi
     done
   done

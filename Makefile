@@ -16,6 +16,8 @@ CLAUDE_CONFIG_DIRS_ARG = $(if $(strip $(CLAUDE_CONFIG_DIRS)),--claude-config-dir
 
 # Each <name>-SKILL.md template installs as <claude dir>/skills/<name>/SKILL.md.
 CLAUDE_SKILL_TEMPLATES = $(sort $(wildcard .agents/host-templates/*-SKILL.md))
+# Each <name>-RULE.md template installs as <claude dir>/rules/<name>.md.
+CLAUDE_RULE_TEMPLATES = $(sort $(wildcard .agents/host-templates/*-RULE.md))
 
 AGENT_SYNC_COMMAND = "$(PYTHON)" scripts/sync_codex_config.py \
 	--python "$(PYTHON)" \
@@ -26,6 +28,7 @@ AGENT_SYNC_COMMAND = "$(PYTHON)" scripts/sync_codex_config.py \
 	--claude-status-line-script scripts/claude_status_line.py \
 	--codex-home "$${CODEX_HOME:-$$HOME/.codex}" \
 	$(foreach template,$(CLAUDE_SKILL_TEMPLATES),--claude-skill-template "$(template)") \
+	$(foreach template,$(CLAUDE_RULE_TEMPLATES),--claude-rule-template "$(template)") \
 	$(CLAUDE_CONFIG_DIRS_ARG)
 
 # make exports a CLAUDE_CONFIG_DIRS set on its command line or in the

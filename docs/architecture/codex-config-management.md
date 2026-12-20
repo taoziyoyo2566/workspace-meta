@@ -21,6 +21,7 @@ Git 仓库保存“应当如何安装”的模板和脚本；`make bootstrap` �
 | Codex 全局配置 | `~/.codex/config.toml` 中的标记 hook 块和声明的偏好字段 | workspace-meta + 主机 | `make bootstrap` / `make sync` 只替换 hook 标记块并按字段收敛声明的偏好 |
 | Claude 配置目录设置 | `CLAUDE_CONFIG_DIRS` 中每个 Claude 配置目录的 `settings.json`：一个专用 SessionStart 组和 `statusLine` | workspace-meta + 主机 | `make bootstrap` / `make sync` 对每个目录收敛 SessionStart 组，保留其他键和组；`statusLine` 缺失时安装、带 workspace-meta 标记时收敛，不带标记时视为其他 owner 所有，保持不变并报告 |
 | Claude 托管 skills | 每个 Claude 配置目录的 `skills/<name>/SKILL.md`（`env-sync`、`project-bootstrap`、`interview`） | workspace-meta（带所有权标记的文件） | `make bootstrap` / `make sync` 从 `.agents/host-templates/<name>-SKILL.md` 收敛整个文件；缺失时安装，带 workspace-meta 所有权标记时收敛，同名但不带标记的 `SKILL.md` 视为其他 owner 所有，保持不变并报告 |
+| Claude 托管用户规则 | 每个 Claude 配置目录的 `rules/<name>.md`（`workspace-meta`，导入 `requests.md` 和 `reasoning.md`） | workspace-meta（带所有权标记的文件） | `make bootstrap` / `make sync` 从 `.agents/host-templates/<name>-RULE.md` 收敛整个文件，规则与托管 skills 相同 |
 | 项目配置 | `~/workspace/projects/<project>/` 中项目的 `AGENTS.md`（项目 agent 事实的 canonical owner）、导入它的 `CLAUDE.md` 薄适配器、`.claude/`、`.agents/`、`.codex/` | 项目仓库 | 项目自己的 Git；缺失的入口文件由 agent 在首次实质工作时按 `documentation.md` Project Bootstrap 创建，不提交 |
 | 项目本地个人文件 | 项目内的 `CLAUDE.local.md`、`.claude/settings.local.json` | 该 checkout 的使用者 | 不进入 Git；不属于 operator 的 clone 只得到这类本地文件 |
 | 主机私有状态 | 每个配置目录各自的凭据、未声明的模型/effort/偏好、permissions 与 auto mode、插件、MCP server、信任 hash、审批规则、auto memory、历史数据、缓存、数据库 | 当前主机的对应配置目录 | 不同步 |
@@ -49,8 +50,8 @@ bootstrap 把它原样交给同步器，列表中的目录不论名称都会被�
 连同原因一起打印；确实要管理这样命名的目录时，用 `CLAUDE_CONFIG_DIRS` 显式
 列出。check、sync 和 bootstrap 在写入任何配置目录前先打印解析出的目录列表和
 跳过的目录。没有 Python 3.11 时 bootstrap 无法发现目录：它只把托管 skills
-装进 `CLAUDE_CONFIG_DIRS` 列出的目录（未设置时只装 `~/.claude`），同样保留
-不带所有权标记的同名 skill，不改任何 `settings.json`。组织托管、主机用户层、
+和托管用户规则装进 `CLAUDE_CONFIG_DIRS` 列出的目录（未设置时只装
+`~/.claude`），同样保留不带所有权标记的同名文件，不改任何 `settings.json`。组织托管、主机用户层、
 workspace、项目和项目本地个人文件这五层的所有权模型以
 [Agent 配置层与托管配置面](../../.agents/host-templates/README-agents.md#managed-and-host-local-surfaces)
 为准。
@@ -95,6 +96,7 @@ memory、向 operator 提问、委派和长时间无人值守运行等机制由 
 | `.agents/host-templates/codex-hooks.toml` | Codex SessionStart 标记块模板 |
 | `.agents/host-templates/codex-preferences.toml` | Codex 字段级偏好期望配置 |
 | `.agents/host-templates/<name>-SKILL.md` | 安装到每个 Claude 配置目录 `skills/<name>/SKILL.md` 的托管 skill 模板 |
+| `.agents/host-templates/<name>-RULE.md` | 安装到每个 Claude 配置目录 `rules/<name>.md` 的托管用户规则模板 |
 | `.agents/host-templates/README-agents.md` | 主机层模型与托管配置面 |
 | `docs/architecture/design-map.md` | 领域目录：从观察到的现象找到负责的功能或领域及其 owner |
 | `scripts/workspace_status.py` | Claude/Codex 共用的状态评估策略，含项目就绪检查 |
@@ -217,12 +219,14 @@ JSON `systemMessage` 当作 UI 警告、把纯文本 stdout 当作 developer con
 `scripts/sync_codex_config.py` 先在内存中完成全部主机文件和报告区域的渲染与
 结构校验。区域包括 Codex 的 `Codex AGENTS.md`、`Codex SessionStart hook`、
 `Codex preferences`，以及每个 `--claude-config-dir` 目录的
-`Claude SessionStart [<dir>]`、`Claude statusLine [<dir>]` 和每个
-`--claude-skill-template` 对应的 `skill <name> [<dir>]`；目录名以 `~` 缩写，
+`Claude SessionStart [<dir>]`、`Claude statusLine [<dir>]`、每个
+`--claude-skill-template` 对应的 `skill <name> [<dir>]`，以及每个
+`--claude-rule-template` 对应的 `rule <name> [<dir>]`；目录名以 `~` 缩写，
 状态列按最长标签对齐。目录来自 `--claude-config-dir`（可重复）和
 `--claude-config-dirs`（冒号分隔）；两者都没有给出时，同步器按上文规则自行
 发现。Makefile 和 bootstrap 只在设置了 `CLAUDE_CONFIG_DIRS` 时才传入目录，
-并总是传入 `.agents/host-templates/` 下的全部 `*-SKILL.md`。目录列表在报告
+并总是传入 `.agents/host-templates/` 下的全部 `*-SKILL.md` 和 `*-RULE.md`。
+目录列表在报告
 区域之前解析一次，pre-validation 和写入后的复查使用同一份列表。各类目标
 依次处理：
 
@@ -254,6 +258,16 @@ JSON `systemMessage` 当作 UI 警告、把纯文本 stdout 当作 developer con
    `legacy unmarked workspace-meta skill`），写入后带上标记。没有 Python 时
    bootstrap 的 fallback 按同一规则跳过不带标记的同名文件并打印
    `kept <name> skill owned outside workspace-meta`。
+5. 托管用户规则：每个 `<name>-RULE.md` 模板对应每个配置目录的
+   `rules/<name>.md`，按托管 skills 的规则处理，所有权标记是
+   `<!-- workspace-meta managed rule: make sync replaces this file -->`，
+   不带标记的同名文件报告 `kept: rule owned outside workspace-meta`；规则没有
+   旧版未带标记的例外。`workspace-meta` 规则自己不含规则文字，只用
+   `@~/workspace/...` 导入 `requests.md` 和 `reasoning.md`。用户层文件的导入
+   不需要外部导入批准，所以这两个模块在配置目录的每个会话里加载，嵌套项目也
+   一样：会话开始时一次，每次压缩后从磁盘重新读一次
+   （[`claude-runtime.md` Configuration Layers](../../.agents/rules/claude-runtime.md#configuration-layers)）。
+   Claude Code 在加载前去掉 HTML 注释，所以标记不占上下文。
 
 报告层把每个配置目录 `settings.json` 中的 SessionStart 和 `statusLine` 分为两个组件；
 Codex 和 Claude 的 hook/statusLine 漂移直接比较已解析结构中的 matcher、timeout、

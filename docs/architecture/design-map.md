@@ -98,7 +98,8 @@ Related maps, not copied here:
 | A recorded evaluation result reads higher than later runs, or the rules a cited run measured are gone | [Rule evaluation harness](#rule-evaluation-harness) |
 | Codex asks approval for each safe read, or broad allow rules appear | [Codex runtime](#codex-runtime) |
 | The two adapters disagree, or portable behavior lives only in one adapter | [Adapters](#adapters) |
-| Sessions under one Claude config dir lack a startup warning, status line, or skill that another has | [Sync engine](#sync-engine-and-managed-surfaces), [Managed skills](#managed-skills) |
+| Sessions under one Claude config dir lack a startup warning, status line, skill, or user rule that another has | [Sync engine](#sync-engine-and-managed-surfaces), [Managed skills](#managed-skills), [Managed user rule](#managed-user-rule) |
+| A Claude session without `requests.md` or `reasoning.md` in context, at start or after a compaction | [Managed user rule](#managed-user-rule), [Understanding requests](#understanding-requests), [Technical reasoning](#technical-reasoning) |
 | `make sync` refuses, reports drift that does not clear, or touches a field it does not own | [Sync engine](#sync-engine-and-managed-surfaces) |
 | No startup warning although the workspace is behind, dirty, or short of temporary space | [SessionStart evaluator](#sessionstart-evaluator) |
 | Wrong status-line fields, or a status line another tool owns is replaced | [Status lines](#status-lines) |
@@ -403,7 +404,8 @@ stands for, and whether to ask the operator or proceed on stated assumptions.
 - **Routed by**: the sentence above both adapters' routing tables and its row
   in both adapters (starting work on a request, asking the operator, or
   proceeding on assumptions); the `interview` skill when the operator invokes
-  `/interview`.
+  `/interview`. In Claude, the [managed user rule](#managed-user-rule) loads
+  the module in every session of a synced config dir.
 - **Enforced by**: phrase and route tests in
   `tests/test_sync_codex_config.py`; the reading itself is prose only.
 - **Project may add**: domain checks for what done means, and where the
@@ -434,7 +436,9 @@ proportion to what the decision needs.
 - **Routed by**: its row in both adapters (load-bearing premises, conflicting
   evidence, a claim of yours that evidence or a correction contradicts,
   independent judgment, competing explanations, diagnostic method, a cause or
-  a defect presented as established); the safety floor.
+  a defect presented as established); the safety floor. In Claude, the
+  [managed user rule](#managed-user-rule) loads the module in every session of
+  a synced config dir.
 - **Enforced by**: the gate's safety-floor binding; owner and route tests in
   `tests/test_sync_codex_config.py`.
 - **Project may add**: domain evidence sources, diagnostic commands,
@@ -857,8 +861,8 @@ workspace `CLAUDE.md`; Codex loads the template installed as a marked block in
 One synchronizer converges the managed surfaces and nothing else: the marked
 Codex AGENTS and hook blocks, the declared Codex preference fields, and, in
 every Claude config dir that `CLAUDE_CONFIG_DIRS` lists, the SessionStart
-group, the status line, and the managed skills. Every target is rendered and
-parsed before the first write.
+group, the status line, the managed skills, and the managed user rule. Every
+target is rendered and parsed before the first write.
 
 - **Owner**: `scripts/sync_codex_config.py`, which also discovers the Claude
   config dirs when the host-local, colon-separated `CLAUDE_CONFIG_DIRS` is
@@ -973,6 +977,34 @@ operator.
   restates its rule and drifts from it; a personal skill replaced by a managed
   one of the same name.
 
+### Managed User Rule
+
+A user rule installed whole-file into every Claude config dir, one per
+`.agents/host-templates/<name>-RULE.md` template. `workspace-meta` holds no
+rules of its own: it imports `requests.md` and `reasoning.md`, so both load in
+every session of the config dir, nested projects included, at session start
+and again after each compaction. Codex reads them through its routing.
+
+- **Owner**: the template
+  [`workspace-meta-RULE.md`](../../.agents/host-templates/workspace-meta-RULE.md),
+  installed as `<config dir>/rules/workspace-meta.md`. The modules it imports
+  own their behavior: [Understanding requests](#understanding-requests),
+  [Technical reasoning](#technical-reasoning). Loading:
+  [`claude-runtime.md` Configuration Layers](../../.agents/rules/claude-runtime.md#configuration-layers).
+- **Routed by**: Claude Code, which loads a config dir's user rules in every
+  session of that config dir, unless a run leaves out user settings.
+- **Enforced by**: fan-out and ownership tests in
+  `tests/test_sync_codex_config.py` and `tests/test_bootstrap_local.py`, and a
+  test that the template imports only the two modules, which exist and import
+  nothing; a
+  transcript's `instructions` entries, which `scripts/session_digest.py`
+  counts as loaded.
+- **Project may add**: nothing; a project's own rules live in its
+  `.claude/rules/`.
+- **Symptoms**: a session whose `instructions` entry lacks the two modules;
+  the rule present under one config dir only; a personal rule of the same name
+  replaced.
+
 ### Documentation Gate
 
 Mechanical checks on workspace-meta's own documents: the root allowlist,
@@ -1009,10 +1041,13 @@ versions, graded by checks and a voting judge, and compared.
   no `CLAUDE.md` and promptfoo needs a Node toolchain to load a chosen rules
   version; recheck when either can. Limits: a one-decision replay cannot show
   long-session habit or compaction, and several targets already pass at their
-  ceiling. Its later stages wait in the [backlog](../backlog.md).
-  `scripts/session_digest.py` audits a later real session's transcript for
-  what a replay cannot show, such as which rule modules the session read;
-  its tests are `tests/test_session_digest.py`.
+  ceiling. A replay leaves out user rules, so it reads `requests.md` and
+  `reasoning.md` on demand, while synced Claude sessions load them through the
+  [managed user rule](#managed-user-rule). Its later stages wait in the
+  [backlog](../backlog.md). `scripts/session_digest.py` audits a later real
+  session's transcript for what a replay cannot show, such as which rule
+  modules the session read or loaded, and what a compaction ended; its tests
+  are `tests/test_session_digest.py`.
 - **Routed by**: no rule routes an agent to it; the operator or a
   rule-changing session runs `make rule-eval`, which spends model usage, and
   the evals README explains the scenario format.

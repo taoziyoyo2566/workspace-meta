@@ -11,7 +11,7 @@
 | 共享规则、模板、脚本、测试 | `~/workspace` | 是 |
 | 独立项目 checkout | `~/workspace/projects/<project>` | 项目各自同步 |
 | Codex 全局指导和 Hook 标记块 | `~/.codex/AGENTS.md`、`config.toml` | 由 `bootstrap` 收敛，不直接提交 |
-| Claude SessionStart、status line 和托管 skills（`env-sync`、`project-bootstrap`、`interview`） | `CLAUDE_CONFIG_DIRS`（冒号分隔）列出的每个 Claude 配置目录；未设置时自动发现 `~/.claude` 和每个含 `.claude.json` 的 `~/.claude-*`，跳过名称像副本或备份的目录 | 由 `bootstrap` 收敛，不直接提交 |
+| Claude SessionStart、status line、托管 skills（`env-sync`、`project-bootstrap`、`interview`）和托管用户规则（`workspace-meta`） | `CLAUDE_CONFIG_DIRS`（冒号分隔）列出的每个 Claude 配置目录；未设置时自动发现 `~/.claude` 和每个含 `.claude.json` 的 `~/.claude-*`，跳过名称像副本或备份的目录 | 由 `bootstrap` 收敛，不直接提交 |
 | 凭据、登录、项目 trust、Hook trust、approval rules | `~/.codex/`、每个 Claude 配置目录 | 永不复制或提交 |
 | auto memory、模型/effort 默认值、permissions 与 auto mode、插件、MCP server | 每个 Claude 配置目录各自一份 | 否；属于该账号和主机 |
 | 会话历史插件的数据（例如 claude-mem 的 `~/.claude-mem/`） | 默认每个操作系统用户一份，所有 Claude 配置目录共用；见 [claude-mem runbook](claude-mem.md) | 否；永不复制或提交 |
@@ -177,14 +177,15 @@ shell/Python/Node 解释器授权规则复制到仓库。
 执行前说明（Protected-Action Request Brief）：
 
 - **What**：运行 `make bootstrap`，安装或收敛本机 Git Hook、Codex 管理块，以及
-  每个 Claude 配置目录的 SessionStart、status line 和托管 skills，并运行只读的
+  每个 Claude 配置目录的 SessionStart、status line、托管 skills 和托管用户规则，并运行只读的
   `agent-sync-check`。
 - **Why now**：新 VPS 尚未接入 workspace-meta，或仓库中的托管模板已经发生变化。
 - **Target / effect**：影响当前仓库的 `.git/config`、当前主机的
   `~/.codex/AGENTS.md`、`~/.codex/config.toml`，以及 `CLAUDE_CONFIG_DIRS` 中
-  每个 Claude 配置目录的 `settings.json` 和 `skills/<name>/SKILL.md`
-  （`env-sync`、`project-bootstrap`、`interview`）；托管标记之外的内容、其他
-  owner 的 status line 和不带所有权标记的同名 skill 保留。
+  每个 Claude 配置目录的 `settings.json`、`skills/<name>/SKILL.md`
+  （`env-sync`、`project-bootstrap`、`interview`）和 `rules/workspace-meta.md`；
+  托管标记之外的内容、其他 owner 的 status line，以及不带所有权标记的同名
+  skill 和规则保留。
 - **Risk / recovery**：输入 JSON/TOML 无效时同步器拒绝写入；写入异常时同步器会
   尽力回滚本轮已写入目标。修复输入后重新运行 bootstrap，再用 check 验证。
 - **Excluded**：不安装或登录 Codex/Claude，不信任 Hook，不 pull/merge/commit/push，
@@ -220,6 +221,11 @@ make agent-sync-check
    属于其他 owner，保持不变并显示 `kept: skill owned outside workspace-meta`，
    其他区域照常收敛。例外是标记出现前由 workspace-meta 安装的 `env-sync`：
    不带标记时仍会被更新，并带上标记。
+5. 在每个 Claude 配置目录安装或更新 `rules/workspace-meta.md`。它自己不含规则
+   文字，只导入 `requests.md` 和 `reasoning.md`；第一行是所有权标记
+   `<!-- workspace-meta managed rule: make sync replaces this file -->`。
+   已存在但不带这个标记的同名文件属于其他 owner，保持不变并显示
+   `kept: rule owned outside workspace-meta`。
 
 输出开头的 `Claude config dirs (CLAUDE_CONFIG_DIRS):` 列出本次管理的配置目录。
 未设置 `CLAUDE_CONFIG_DIRS` 时由同步器自动发现：`~/.claude` 加上每个含
@@ -247,16 +253,18 @@ make bootstrap CLAUDE_CONFIG_DIRS="$HOME/.claude:$HOME/.claude-<account>"
 列表，会让同步器和 `scripts/bootstrap-local.sh` 在写入任何配置目录前报错退出。
 直接运行 `scripts/bootstrap-local.sh` 时规则相同：设置了 `CLAUDE_CONFIG_DIRS`
 就使用它，未设置就由同步器自动发现。没有 Python 3.11 时它无法自动发现，只把
-托管 skills 装进列出的目录（未设置时只装 `~/.claude`），不改 `settings.json`；
-不带所有权标记的同名 skill 同样保留，并打印
-`kept <name> skill owned outside workspace-meta`。
+托管 skills 和托管用户规则装进列出的目录（未设置时只装 `~/.claude`），不改
+`settings.json`；不带所有权标记的同名 skill 或规则同样保留，并打印
+`kept <name> skill owned outside workspace-meta` 或
+`kept <name> rule owned outside workspace-meta`，后面跟文件路径。
 
 标记块之外的主机内容会保留。如果某个 Claude 配置目录已有不带 workspace-meta
 标记的 `statusLine`（例如另一个自行安装 status line 的工具，比如为第二个账号
 提供的包装器），同步器把它当作其他工具所有，保持不变并显示
 `kept: statusLine owned outside workspace-meta`；这不是错误，其他区域照常收敛。
 `agent-sync-check` 只报告漂移，不写主机文件；返回 0 才表示 Codex 的托管区域和
-每个 Claude 配置目录的托管区域都已收敛（`kept` 的 status line 和 skill 不算漂移）。
+每个 Claude 配置目录的托管区域都已收敛（`kept` 的 status line、skill 和规则不算
+漂移）。
 这个步骤不会安装 Codex/Claude，不会登录，不会信任 Hook，也不会自动 pull、
 commit 或 push。
 
@@ -318,9 +326,10 @@ Codex/Claude SessionStart 和 Claude `statusLine` 的脚本 pin 会显示仓库�
 3. **Codex Hook 定义或 evaluator hash 变更**：在 Codex 中运行 `/hooks`，找到
    workspace-meta 的 SessionStart Hook，审查并信任新定义；然后再启动全新会话。
    未重新信任时，Hook 不应被当作已生效。
-4. **Claude 配置、status line 或 skill 变更**：`make sync` 会一次收敛列表中的
-   所有 Claude 配置目录；随后用每个账号各自完全退出并重新打开 Claude Code，
-   让新的 `settings.json` SessionStart/statusLine 和 skill 被重新加载；可用
+4. **Claude 配置、status line、skill 或托管用户规则变更**：`make sync` 会一次
+   收敛列表中的所有 Claude 配置目录；随后用每个账号各自完全退出并重新打开
+   Claude Code，让新的 `settings.json` SessionStart/statusLine、skill 和用户规则
+   被重新加载；可用
    `/statusline` 确认 UI。评估器 hash 变化后，未同步的配置目录会在会话开始时
    提示运行 `make sync`。
 5. **环境能力变更**：运行 `make env-probe`，审核本机生成的 registry；其他机器
@@ -360,7 +369,7 @@ checkout。workspace-meta 更新后重复第 7 节；项目更新则进入对应
 | Python/tomllib 不可用 | 安装 Python 3.11+；不要绕过同步器的解析校验 |
 | `mixed hook group` | 将 workspace-meta handler 与用户 handler 拆到不同 SessionStart group；不要删除未知的用户 handler |
 | `kept: statusLine owned outside workspace-meta` | 不是故障：该配置目录的 status line 属于其他工具（例如为第二个账号提供的包装器），同步器不改它。若明确要交给 workspace-meta，先在原 owner 处停用它，备份后只移除 `settings.json` 的 `statusLine` 字段，再运行 `make sync`，不要删除整个文件 |
-| 某个账号的配置目录缺少 workspace-meta SessionStart 组或托管 skill | 健康时 SessionStart 不输出任何内容，所以没有提示不能说明 hook 存在；运行 `make agent-sync-check`，确认输出开头的配置目录列表包含该账号的 `CLAUDE_CONFIG_DIR`。它出现在 `Skipped as a likely copy or backup` 下，或根本没有出现（目录里还没有 `.claude.json`，先用该账号登录一次）时，用冒号分隔的 `CLAUDE_CONFIG_DIRS` 显式列出全部目录后重新同步，再用该账号启动新会话 |
+| 某个账号的配置目录缺少 workspace-meta SessionStart 组、托管 skill 或托管用户规则 | 健康时 SessionStart 不输出任何内容，所以没有提示不能说明 hook 存在；运行 `make agent-sync-check`，确认输出开头的配置目录列表包含该账号的 `CLAUDE_CONFIG_DIR`。它出现在 `Skipped as a likely copy or backup` 下，或根本没有出现（目录里还没有 `.claude.json`，先用该账号登录一次）时，用冒号分隔的 `CLAUDE_CONFIG_DIRS` 显式列出全部目录后重新同步，再用该账号启动新会话 |
 | 配置目录列表包含不该管理的目录 | 用冒号分隔的 `CLAUDE_CONFIG_DIRS` 显式列出要管理的目录；自动发现只选含 `.claude.json` 的 `~/.claude-*`，并跳过名称像副本或备份的目录 |
 | `ERROR: Claude config dir must be an absolute path or start with ~/` 或 `looks like a space-separated list` | `CLAUDE_CONFIG_DIRS` 中有相对路径，或用空格分隔了多个目录；改成冒号分隔的绝对路径或 `~/` 路径后重新运行。报错时没有写入任何配置目录 |
 | 启动提示 `project <name> has no Claude entry file`、`no Claude entry file imports its AGENTS.md` 或 `has no AGENTS.md` | 让 agent 在该项目开始实质工作，它按 `documentation.md` Project Bootstrap 创建缺失的入口文件并报告；已有文件互相冲突时 agent 只报告并提出修改建议。linked worktree 的主 checkout 已有该入口文件时不会出现这条提示，分支合并后自然得到它 |

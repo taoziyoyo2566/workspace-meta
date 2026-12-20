@@ -26,12 +26,15 @@ server-managed-settings, permissions, permission-modes, hooks, skills,
 sub-agents, agent-teams, model-config, env-vars, commands, tools-reference,
 goal, workflows, worktrees, and changelog; on platform.claude.com pricing,
 effort, and the pages on choosing a model. The facts of Bash Tool and
-Read-Only Review Runs were verified against 2.1.325. The evidence is kept in the host evidence store. Re-verify a fact a change relies on after `claude update`, and
-at once when the changelog names its feature, then update this file. The
-features to watch:
+Read-Only Review Runs were verified against 2.1.325, and those of the managed
+user rule against 2.1.353. The evidence is kept in the host evidence store.
+Re-verify a fact a change relies on after `claude update`, and at once when
+the changelog names its feature, then update this file. The features to
+watch:
 
-- instruction loading, imports, and discovery, or a different set of files in
-  `/context`; `AGENTS.md` and `instructionFiles`;
+- instruction loading, imports, and discovery, including user rules and their
+  imports, or a different set of files in `/context`; `AGENTS.md` and
+  `instructionFiles`;
 - `CLAUDE_CONFIG_DIR`, and where `.claude.json` lives;
 - auto memory and session keying, what `/resume` lists, resuming across
   accounts, loading limits, and subagent memory;
@@ -65,6 +68,27 @@ features to watch:
   surfaces are installed into every config dir the operator uses
   (`README-agents.md`); everything else in a config dir belongs to that
   account.
+- Workspace-meta's managed user rule, `<config dir>/rules/workspace-meta.md`,
+  imports `requests.md` and `reasoning.md` from `~/workspace/.agents/rules/`.
+  By default, imports in user-level files load without the external-import
+  approval, so both modules reach every session of the config dir, nested
+  projects included, and every subagent that loads instruction files (an
+  Explore agent loads none). They load at session start and again after each
+  compaction, read from disk each time, so an edit reaches a session at its
+  next compaction; automatic compaction works like `/compact`, the docs say. A
+  run with `--setting-sources project`, or with a `claudeMdExcludes` entry
+  that matches the rule, loads neither the rule nor its imports. From a
+  nested project, an `@` import in `~/workspace/CLAUDE.md` or in a
+  `~/workspace/.claude/rules/` file, and a symlink in that folder, that
+  resolves into `.agents/rules/` did not load; the docs make them external
+  imports, which load only after that project's approval. Seen on 2.1.353 in
+  print mode against a local stand-in for the API, except what is credited to
+  the docs; a session's `instructions` entries in its transcript show what
+  loaded. Claude Code also skips an instruction file that is in, or links
+  into, a session scratchpad, a folder laid out like one
+  (`claude/<project>/<session id>/scratchpad` or
+  `claude/s/<12 digits>/scratchpad`), or a folder named `.artifact-work`; its
+  debug log names each file or folder it skips.
 - An organization on a Team or Enterprise plan can push managed settings and a
   managed `CLAUDE.md`. They outrank every other layer and are never edited from
   the workspace.

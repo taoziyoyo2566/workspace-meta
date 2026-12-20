@@ -64,10 +64,10 @@ Provenance: `feedback-register.md` entry **W-R26**.
   mirrors** — the versioned templates converge only marked Codex sections, an
   explicit allowlist of stable Codex preference fields, and, in every Claude
   config dir (`CLAUDE_CONFIG_DIRS`), one dedicated SessionStart group, the
-  status line, and the managed skills. Every config dir the operator uses is
-  one instance of the host user layer. Both agents call the same ordered
-  startup-status evaluator; interactive status lines use each client's native
-  extension contract.
+  status line, the managed skills, and the managed user rule. Every config dir
+  the operator uses is one instance of the host user layer. Both agents call
+  the same ordered startup-status evaluator; interactive status lines use each
+  client's native extension contract.
   Model choice, project trust, hook trust hashes, local guidance outside the
   managed surfaces, `default.rules`, auth, plugins, other skills, MCP servers,
   auto memory, databases, history data, unlisted preferences, logs, and caches
@@ -251,6 +251,12 @@ The bootstrap is idempotent and host-local. It:
   estimate. An existing `statusLine` without the workspace-meta marker belongs
   to another owner: it is kept and reported, never overwritten. Codex uses the
   native ordered item list owned by the repository preferences template;
+- installs the managed **user rule** `rules/workspace-meta.md` in every
+  Claude config dir, marked as workspace-meta's (an existing unmarked file of
+  that name is another owner's and is kept). It holds no rules of its own: it
+  imports `requests.md` and `reasoning.md` from `~/workspace/.agents/rules/`,
+  so Claude Code loads both in every session of the config dir, at session
+  start and again after each compaction;
 - installs the managed **skills** `env-sync`, `project-bootstrap`, and
   `interview` into `skills/<name>/` of every Claude config dir, each marked as
   workspace-meta's (an existing unmarked skill of the same name is another

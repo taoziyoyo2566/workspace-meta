@@ -50,6 +50,9 @@ class CodexConfigSyncTests(unittest.TestCase):
         self.skill_templates = tuple(
             sorted((ROOT / ".agents" / "host-templates").glob("*-SKILL.md"))
         )
+        self.rule_templates = tuple(
+            sorted((ROOT / ".agents" / "host-templates").glob("*-RULE.md"))
+        )
         self.rules_dir = ROOT / ".agents" / "rules"
 
     def tearDown(self) -> None:
@@ -61,6 +64,15 @@ class CodexConfigSyncTests(unittest.TestCase):
             for template in self.skill_templates
         )
 
+    def rule_names(self) -> tuple[str, ...]:
+        return tuple(
+            template.name.removesuffix("-RULE.md")
+            for template in self.rule_templates
+        )
+
+    def rule_path(self, name: str, directory: Path | None = None) -> Path:
+        return (directory or self.claude_dir) / "rules" / f"{name}.md"
+
     def skill_path(self, name: str, directory: Path | None = None) -> Path:
         return (directory or self.claude_dir) / "skills" / name / "SKILL.md"
 
@@ -68,11 +80,14 @@ class CodexConfigSyncTests(unittest.TestCase):
         return dict(zip(self.skill_names(), self.skill_templates))[name]
 
     @staticmethod
-    def claude_labels(directory: str = "~/.claude", skills=()) -> tuple[str, ...]:
+    def claude_labels(
+        directory: str = "~/.claude", skills=(), rules=()
+    ) -> tuple[str, ...]:
         return (
             f"Claude SessionStart [{directory}]",
             f"Claude statusLine [{directory}]",
             *(f"skill {name} [{directory}]" for name in skills),
+            *(f"rule {name} [{directory}]" for name in rules),
         )
 
     def all_labels(self) -> tuple[str, ...]:
@@ -80,13 +95,16 @@ class CodexConfigSyncTests(unittest.TestCase):
             "Codex AGENTS.md",
             "Codex SessionStart hook",
             "Codex preferences",
-            *self.claude_labels(skills=self.skill_names()),
+            *self.claude_labels(
+                skills=self.skill_names(), rules=self.rule_names()
+            ),
         )
 
     def sync_args(
         self,
         claude_config_dirs: tuple[Path, ...] | None = None,
         skill_templates: tuple[Path, ...] | None = None,
+        rule_templates: tuple[Path, ...] | None = None,
     ) -> list[str]:
         args = [
             sys.executable,
@@ -110,6 +128,10 @@ class CodexConfigSyncTests(unittest.TestCase):
             self.skill_templates if skill_templates is None else skill_templates
         ):
             args.extend(("--claude-skill-template", str(template)))
+        for template in (
+            self.rule_templates if rule_templates is None else rule_templates
+        ):
+            args.extend(("--claude-rule-template", str(template)))
         for directory in claude_config_dirs or (self.claude_dir,):
             args.extend(("--claude-config-dir", str(directory)))
         return args
@@ -120,8 +142,9 @@ class CodexConfigSyncTests(unittest.TestCase):
         input_text: str | None = None,
         claude_config_dirs: tuple[Path, ...] | None = None,
         skill_templates: tuple[Path, ...] | None = None,
+        rule_templates: tuple[Path, ...] | None = None,
     ):
-        args = self.sync_args(claude_config_dirs, skill_templates)
+        args = self.sync_args(claude_config_dirs, skill_templates, rule_templates)
         if mode:
             args.append(mode)
         return subprocess.run(
@@ -178,6 +201,10 @@ class CodexConfigSyncTests(unittest.TestCase):
                     *(
                         directory / "skills" / name / "SKILL.md"
                         for name in self.skill_names()
+                    ),
+                    *(
+                        directory / "rules" / f"{name}.md"
+                        for name in self.rule_names()
                     ),
                 )
             ),
@@ -502,8 +529,10 @@ class CodexConfigSyncTests(unittest.TestCase):
             completed.stdout.index("Managed configuration dry-run:"),
         )
         labels = (
-            *self.claude_labels("~/.claude", self.skill_names()),
-            *self.claude_labels("~/.claude-work", self.skill_names()),
+            *self.claude_labels("~/.claude", self.skill_names(), self.rule_names()),
+            *self.claude_labels(
+                "~/.claude-work", self.skill_names(), self.rule_names()
+            ),
         )
         for label in labels:
             self.assertRegex(
@@ -736,6 +765,120 @@ class CodexConfigSyncTests(unittest.TestCase):
         self.assertEqual(installed.read_text(), self.template_for(name).read_text())
         second = self.sync_cli()
         self.assertIn("Sync complete: 0 updated,", second.stdout)
+
+    def test_rule_template_imports_the_two_conversation_modules(self) -> None:
+        # The user rule brings requests.md and reasoning.md into every session
+        # of a config dir; a renamed module must fail here, not go missing.
+        # Claude Code imports an @path anywhere outside code, recursively, and
+        # drops HTML comments from what it loads: the two modules stay free of
+        # both, so what loads is the module as written.
+        def import_tokens(text: str) -> set[str]:
+            text = re.sub(r"```.*?```", "", text, flags=re.S)
+            text = re.sub(r"`[^`\n]*`", "", text)
+            return set(re.findall(r"(?<!\S)@\S+", text))
+
+        self.assertEqual(self.rule_names(), ("workspace-meta",))
+        template = self.rule_templates[0].read_text()
+        self.assertEqual(template.splitlines()[0], SYNC.RULE_OWNERSHIP_MARKER)
+        self.assertEqual(
+            import_tokens(template),
+            {
+                "@~/workspace/.agents/rules/requests.md",
+                "@~/workspace/.agents/rules/reasoning.md",
+            },
+        )
+        for name in ("requests.md", "reasoning.md"):
+            module = (self.rules_dir / name).read_text()
+            self.assertEqual(import_tokens(module), set(), name)
+            self.assertNotIn("<!--", module, name)
+
+    def test_fresh_rule_install_writes_the_marker_and_is_idempotent(self) -> None:
+        label = re.escape("rule workspace-meta [~/.claude]")
+
+        completed = self.sync_cli()
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertRegex(completed.stdout, rf"(?m)^{label}:\s+UPDATED$")
+        installed = self.rule_path("workspace-meta").read_text()
+        self.assertEqual(installed, self.rule_templates[0].read_text())
+        self.assertTrue(
+            SYNC.has_ownership_marker(installed, SYNC.RULE_OWNERSHIP_MARKER)
+        )
+        check = self.sync_cli("--check")
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        self.assertRegex(check.stdout, rf"(?m)^{label}:\s+OK$")
+
+    def test_foreign_rule_is_kept_while_other_areas_apply(self) -> None:
+        foreign = self.rule_path("workspace-meta")
+        foreign.parent.mkdir(parents=True)
+        foreign_text = "# my own rule, private-body-text\n"
+        foreign.write_text(foreign_text)
+        kept_line = (
+            rf"(?m)^{re.escape('rule workspace-meta [~/.claude]')}:\s+"
+            r"kept: rule owned outside workspace-meta$"
+        )
+
+        completed = self.sync_cli()
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertRegex(completed.stdout, kept_line)
+        self.assertNotIn("private-body-text", completed.stdout + completed.stderr)
+        self.assertEqual(foreign.read_text(), foreign_text)
+        for name, template in zip(self.skill_names(), self.skill_templates):
+            self.assertEqual(self.skill_path(name).read_bytes(), template.read_bytes())
+        check = self.sync_cli("--check")
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        self.assertRegex(check.stdout, kept_line)
+
+    def test_marked_rule_with_stale_content_converges(self) -> None:
+        self.install_current_managed_state()
+        installed = self.rule_path("workspace-meta")
+        stale = installed.read_text() + "@~/workspace/.agents/rules/planning.md\n"
+        installed.write_text(stale)
+        label = re.escape("rule workspace-meta [~/.claude]")
+
+        drift = self.sync_cli("--check")
+        self.assertEqual(drift.returncode, 1)
+        self.assertRegex(drift.stdout, rf"(?m)^{label}:\s+DRIFT$")
+        self.assertEqual(installed.read_text(), stale)
+
+        completed = self.sync_cli()
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertRegex(completed.stdout, rf"(?m)^{label}:\s+UPDATED$")
+        self.assertEqual(installed.read_text(), self.rule_templates[0].read_text())
+
+    def test_rule_templates_are_validated_before_any_write(self) -> None:
+        templates_dir = Path(self.temp_dir.name) / "templates"
+        (templates_dir / "other").mkdir(parents=True)
+        marked = f"{SYNC.RULE_OWNERSHIP_MARKER}\nA rule.\n"
+        for bad, content, message in (
+            ((templates_dir / "workspace-meta.md",), marked, "lowercase hyphenated name"),
+            ((templates_dir / "Upper-RULE.md",), marked, "lowercase hyphenated name"),
+            (
+                (templates_dir / "twin-RULE.md", templates_dir / "other" / "twin-RULE.md"),
+                marked,
+                "both install twin",
+            ),
+            ((templates_dir / "unmarked-RULE.md",), "A rule.\n", "ownership marker"),
+            # A skill's marker does not mark a rule.
+            (
+                (templates_dir / "skill-marked-RULE.md",),
+                f"{SYNC.SKILL_OWNERSHIP_MARKER}\nA rule.\n",
+                "ownership marker",
+            ),
+        ):
+            with self.subTest(templates=[path.name for path in bad]):
+                for template in bad:
+                    template.write_text(content)
+
+                completed = self.sync_cli(rule_templates=bad)
+
+                self.assertEqual(completed.returncode, 1)
+                self.assertIn("rule template", completed.stderr)
+                self.assertIn(message, completed.stderr)
+                self.assertIn("No files were modified.", completed.stderr)
+                self.assertFalse(self.claude_dir.exists())
+                self.assertFalse(self.codex_home.exists())
 
     def test_legacy_unmarked_env_sync_converges_and_gains_the_marker(self) -> None:
         # Hosts synced before the marker existed hold an unmarked env-sync.
@@ -1486,6 +1629,7 @@ class CodexConfigSyncTests(unittest.TestCase):
             status_script=self.status_script,
             claude_status_line_script=self.claude_status_line_script,
             claude_skill_templates=list(self.skill_templates),
+            claude_rule_templates=list(self.rule_templates),
             codex_home=self.codex_home,
             claude_config_dirs=[settings.parent],
             python="python3",
@@ -1562,6 +1706,7 @@ class CodexConfigSyncTests(unittest.TestCase):
             status_script=changed_status,
             claude_status_line_script=self.claude_status_line_script,
             claude_skill_templates=list(self.skill_templates),
+            claude_rule_templates=list(self.rule_templates),
             codex_home=self.codex_home,
             claude_config_dirs=[settings.parent],
             python="python3",
