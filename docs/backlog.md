@@ -85,23 +85,28 @@ Owner: workspace-meta.
   an idea or a choice the operator raised, a recommendation, a cause or a
   defect stated, or an own claim contradicted. A session with no such event
   does not count. It passes when none drew a correction of the classes of
-  W-R83 or W-R97 to W-R100; a correction counts only when the copy in context
-  held the sentence that governs its class. The audit also lists corrections
-  of other classes, a qualitative check for dilution. Remove the rule if it
-  fails and a second audit of the same size fails after one form change the
-  operator approves, or if the operator finds its cost or that dilution not
-  worth it. Removing it is a change of its own: sync does not delete a
-  managed file.
+  W-R83 or W-R97 to W-R100, or of W-R103 in an event that `requests.md` step 7
+  governs; a correction counts only when the copy in context held the sentence
+  that governs its class. The audit also lists corrections of other classes, a
+  qualitative check for dilution. Remove the rule if it fails and a second
+  audit of the same size fails after one form change the operator approves, or
+  if the operator finds its cost or that dilution not worth it. Removing it is
+  a change of its own: sync does not delete a managed file.
 - Not loaded in every session, deferred: `planning.md`, for its cost of about
   4,600 tokens more per load, although on 2026-12-20 it was unread at both
-  events it governed; and Codex, whose AGENTS.md has no
-  imports. Restart: an audited session has a W-R18- or W-R101-class
-  correction while `planning.md` was unread, or an audit of a long Codex
-  session finds a routed owner unread before its event.
+  events it governed; and Codex, whose AGENTS.md has no imports. Restart: an
+  audited session has a W-R18- or W-R101-class correction while `planning.md`
+  was unread, except a W-R103-class event that `requests.md` step 7 governs
+  with its sentence in context; or an audit of a long Codex session finds a
+  routed owner unread before its event.
 - Rule-eval replays leave out user rules, so they read `requests.md` and
   `reasoning.md` on demand while synced sessions load them, deferred. Restart:
   a rule-eval comparison of a change to either module, which would then need
-  the trial workspace to load them the way the managed user rule does.
+  the trial workspace to load them the way the managed user rule does, and
+  judges in `intake-idea` and `option-cost-named` that accept a reply that
+  stops at a read-only `run` block (`evals/rules/README.md` Scenarios). Not
+  run yet: `idea-question-mature-practice` and
+  `control-idea-existing-feature`.
 - Not yet exercised: a real AskUserQuestion round, an ask-then-proceed over
   several turns, a real `/interview` run, and the tie-break clause for a
   request that fits two depths.

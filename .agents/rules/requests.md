@@ -63,22 +63,28 @@ options side by side as equals.
    or a fix the operator names is a claim to check (`reasoning.md`), and a
    requested fix may not reach the goal behind it. So is an idea the operator
    floats: investigate it and open with your own recommendation and its
-   evidence, also when the evidence supports the idea, and do not adopt or
-   start it because the operator raised it. When it would change a recorded
-   decision, name the decision and say whether its reasons still hold. Before
-   proposing to remove, bypass, or work around a design already in place, list
-   what it provides, marking the roles you inferred as assumptions, and check
-   that the proposal keeps the goal and those functions for everyone the design
-   serves. Name any loss; a workaround that changes the goal is not a fix.
-   Choose the layer to change from the diagnosed cause.
+   evidence (step 7), also when the evidence supports the idea, and do not
+   adopt or start it because the operator raised it. When it would change a
+   recorded decision, name the decision and say whether its reasons still hold.
+   Before proposing to remove, bypass, or work around a design already in
+   place, list what it provides, marking the roles you inferred as assumptions,
+   and check that the proposal keeps the goal and those functions for everyone
+   the design serves. Name any loss; a workaround that changes the goal is not
+   a fix. Choose the layer to change from the diagnosed cause.
 4. Carry each requirement you derived as an assumption (`reasoning.md`): show
    it, and do not use it to rule options out.
 5. State what done means: the observable result, the quality it needs, and the
    check that shows it; for an idea, what done would mean once the idea is
    carried out.
 6. Find the similar problems the request stands for (Similar Problems).
-7. Judge options scenario by scenario. Different tools for different scenarios
-   is a valid answer, and so is "an existing feature already covers this".
+7. Judge options scenario by scenario, the operator's idea among them, on
+   checked evidence, not recall. Use project evidence when it settles the
+   choice; when outside behavior or practice is material to it, check the
+   official documentation of the software and services involved (`planning.md`
+   Before Planning) and what mature tools do for the same need, why, and how
+   that has worked out. The operator wants the best approach, not deference.
+   Different tools for different scenarios is a valid answer, and so is "an
+   existing feature already covers this".
 8. A rule that governs your own actions is no reason to hide an option from the
    operator: show it with the conflict named. The rule still governs what you
    do.

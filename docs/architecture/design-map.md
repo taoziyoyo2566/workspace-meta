@@ -66,7 +66,7 @@ Related maps, not copied here:
 | Questions the repository could answer, several rounds of questions, or none on an ambiguous request | [Understanding requests](#understanding-requests), [Claude runtime](#claude-runtime) |
 | Work stops while the operator is away, or grows because nobody could object | [Understanding requests](#understanding-requests), [Claude runtime](#claude-runtime) |
 | A floated idea is answered without what done would mean or how it would be used | [Understanding requests](#understanding-requests) |
-| An idea or a "should we...?" question is carried out, or answered with an offer to follow the operator's preference, instead of a recommendation | [Understanding requests](#understanding-requests), [Capabilities and delegation](#capabilities-and-delegation) |
+| An idea or a "should we...?" question is carried out, or answered with an offer to follow the operator's preference, instead of a recommendation; options, the operator's idea among them, judged on recall instead of checked documentation and what mature tools do and why | [Understanding requests](#understanding-requests), [Capabilities and delegation](#capabilities-and-delegation) |
 | A recommendation set beside an option presented as equally good, or a design removed or worked around without naming what it provided | [Understanding requests](#understanding-requests) |
 | A claim from memory, another session, or the operator stated as fact; "confirmed" after ruling out one cause | [Technical reasoning](#technical-reasoning) |
 | A test for the operator comes without what it tells apart or what each result would mean | [Technical reasoning](#technical-reasoning) |
@@ -76,7 +76,7 @@ Related maps, not copied here:
 | A memory plugin runs agent tasks in the background, or its own plan, release, or handoff skill runs in place of a workspace owner | [Memory](#memory) |
 | Earlier sessions missing from `/resume`, or a project without its memory, after a session starts in another directory, the project moves, or the sign-in changes | [Memory](#memory) |
 | Two sessions redo one investigation, or the operator relays instructions between sessions | [Planning and handoff](#planning-and-handoff) |
-| A plan built on software others maintain without its release notes or upstream's unreleased work | [Planning and handoff](#planning-and-handoff) |
+| A plan built on software others maintain without its release notes or upstream's unreleased work; an approach chosen without what mature tools do for the same need | [Planning and handoff](#planning-and-handoff) |
 | A duplicate implementation, history in comments, or policy hard-coded in logic | [Implementation shape](#implementation-shape) |
 | A project has no entry file for the runtime in use, or a Claude session ignores its `AGENTS.md` | [Documentation and entry files](#documentation-and-project-entry-files), [SessionStart evaluator](#sessionstart-evaluator) |
 | `/init` output copies `AGENTS.md` or workspace rules into a second rulebook | [Documentation and entry files](#documentation-and-project-entry-files), [Claude runtime](#claude-runtime) |
@@ -417,9 +417,11 @@ stands for, and whether to ask the operator or proceed on stated assumptions.
   idea answered without what done would mean or its usage scenarios; an idea
   or a "should we...?" question carried out, or answered with an offer to
   follow the operator's preference, instead of an investigated recommendation;
-  a question about one step answered with a full brief; a recommendation set
-  beside an option presented as equally good; a design removed or worked
-  around without naming what it provided.
+  options, the operator's idea among them, judged on recall instead of checked
+  documentation and what mature tools do and why; a question about one step
+  answered with a full brief; a recommendation set beside an option presented
+  as equally good; a design removed or worked around without naming what it
+  provided.
 
 ### Technical Reasoning
 
@@ -481,7 +483,8 @@ deviations, and handoff through the owning artifact.
   feedback, or a new capability folded into an old Plan; an exception to a
   recorded decision kept only in chat; a remembered restriction used to refuse
   a request instead of being raised once; a plan built on software others
-  maintain without its release notes or upstream's unreleased work.
+  maintain without its release notes or upstream's unreleased work; an
+  approach chosen without what mature tools do for the same need.
 
 ## Building And Checking
 

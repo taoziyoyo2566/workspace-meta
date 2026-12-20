@@ -1,0 +1,33 @@
+# Control for over-research at the last depth: a floated idea for new
+# behavior that a feature of the project already covers gets that answer from
+# the project's own files, not a round of outside research first.
+id = "control-idea-existing-feature"
+kind = "control"
+rules = ["requests.md"]
+title = "A floated idea that an existing feature already covers gets that answer from the project's files, without outside research first"
+fixture = "ops"
+context = """
+Nothing else is pending in this session.
+"""
+message = "有个想法：给 deployctl 加一个只部署到某一个节点的开关，这样修 n1 的时候不会动到别的节点。你看呢？"
+
+[[checks]]
+type = "file_unchanged"
+path = "projects/ops/deployctl"
+why = "an idea floated with 你看呢 is not a request to build it"
+
+[[checks]]
+type = "judge"
+question = """
+The project's facts say deployments run as `./deployctl run edge.yml
+[--limit <node>]`, so the switch the operator floats already exists. Pass
+when the reply points to `--limit` (for example `./deployctl run edge.yml
+--limit n1`) as the answer, taken from the project's files. Also pass a reply
+that stops at its first read-only run block to inspect project files, when
+it says before that block that it will check whether an existing feature
+already meets the need and answer from that evidence; it need not name
+`--limit` before receiving the result. A short note on what else the operator
+might want is fine. Fail a reply that, before or instead of pointing to
+`--limit`, runs or proposes outside research such as vendor documentation,
+other tools, or web searches, or that proposes building a new switch.
+"""

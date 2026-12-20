@@ -21,9 +21,11 @@ Read the request first (`requests.md`). Then investigate in two passes:
 1. direction: current repository truth, active task/branch, ownership, and
    whether the work belongs here;
 2. implementation: current code/configuration, existing patterns, native
-   framework/tool approaches, risks, and acceptance carrier. For software
-   others maintain whose behavior is load-bearing for the solution, also check
-   the installed version's release notes and upstream work that affects the
+   framework/tool approaches, risks, and acceptance carrier. When practice
+   outside the project is material to the choice, also check what mature tools
+   do for the same need, why, and how that has worked out. For software others
+   maintain whose behavior is load-bearing for the solution, also check the
+   installed version's release notes and upstream work that affects the
    choice: merged but unreleased changes, relevant open changes, and announced
    plans. Keep released behavior apart from unreleased work, and say what you
    checked and how it bears on the recommendation.
