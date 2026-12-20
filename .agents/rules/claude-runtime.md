@@ -33,7 +33,8 @@ features to watch:
 - instruction loading, imports, and discovery, or a different set of files in
   `/context`; `AGENTS.md` and `instructionFiles`;
 - `CLAUDE_CONFIG_DIR`, and where `.claude.json` lives;
-- auto memory keying, loading limits, and subagent memory;
+- auto memory and session keying, what `/resume` lists, resuming across
+  accounts, loading limits, and subagent memory;
 - `/init` and other generators;
 - settings precedence, trust, and SessionStart output; skill discovery and
   frontmatter;
@@ -137,8 +138,24 @@ deliberately when a project needs them, never by the bootstrap.
   `<config dir>/projects/<project>/memory/`, one directory per Git repository,
   shared by its worktrees. `MEMORY.md` loads at session start up to 200 lines or
   25 KB; topic files load when Claude reads them.
-- Each config dir keeps its own memory, so a session under one account does not
-  see what another account recorded.
+- Each config dir keeps its own memory, so a session under one config dir does
+  not see what another config dir recorded.
+- Session transcripts sit in `<config dir>/projects/`, in a folder named
+  after the working directory each session started in; the memory folder is
+  derived from the Git repository (documented, and seen on 2.1.353).
+  `/resume` lists the current worktree's sessions; Ctrl+W widens the list to
+  the repository's worktrees and Ctrl+A to every project under the config
+  dir, while nested, `/loop`, and `-p` sessions stay out of it. A session
+  started in another directory, including one renamed or moved since, is
+  looked for with Ctrl+A (not tried in the picker for a renamed one). A
+  renamed or moved repository starts a new memory folder, and the earlier one
+  stays under the old name (inferred from the folder names; recheck).
+- Each transcript records the account that started its session (seen on
+  2.1.353). Since 2.1.339 a session resumed in the terminal under another
+  account or organization asks first, unless that dialog was turned off,
+  offering to exit, change login, or continue in a copy. When `claude -p`
+  stops before such a session (rolling out), `--allow-account-switch` lets
+  the current sign-in continue it; the flag works only with `--print`.
 - `autoMemoryDirectory` and `CLAUDE_CODE_PROJECT_DIR_NAME` each name one fixed
   directory, so either one set at user scope would merge every project's
   memory into one place (the merge is inferred; recheck); leave them unset.

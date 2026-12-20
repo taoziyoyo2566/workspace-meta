@@ -37,7 +37,7 @@ number. Never renumber. Numbering accumulates; mark replacements rather than del
 | `.agents/rules/review.md` | W-R13, W-R20, W-R33 and accepted W-R32 refinements, refined by W-R56, problem reports W-R59, another vendor's review W-R96 |
 | `.agents/rules/problem-follow-up.md` | W-R56, recurrence searched like earlier work W-R88 |
 | `.agents/rules/capabilities.md` | W-R18 and accepted W-R32 refinements, refined by W-R44, W-R52, W-R53 and W-R55, quality before speed W-R60, where the user runs a command W-R62, command length W-R65, delegation W-R72, opening the user's terminal W-R76, recommending before a cut W-R83 |
-| `.agents/rules/claude-runtime.md` | Claude mechanics for W-R71, W-R72 and W-R73, session-history plugins W-R88 refined by W-R89, the scratch path's length W-R81, the read-only reviewer gap W-R96 |
+| `.agents/rules/claude-runtime.md` | Claude mechanics for W-R71, W-R72 and W-R73, session-history plugins W-R88 refined by W-R89, the scratch path's length W-R81, the read-only reviewer gap W-R96, memory and transcripts kept by path, resuming another account's session W-R102 |
 | `.agents/rules/codex-runtime.md` | read-only review runs W-R96 |
 | `.agents/host-templates/README-agents.md` | W-R28, W-R36, every agent config dir W-R74, plugin stores outside the config dirs W-R88, runtime modules read across runtimes W-R96 |
 | `.agents/rules/secrets.md` | W-R13, refined by W-R53 |
@@ -245,3 +245,5 @@ number. Never renumber. Numbering accumulates; mark replacements rather than del
     - Source: 2026-12-19, mailcow-ops: the agent endorsed dropping one of the two hostnames on simplicity alone, and proposed copying a shared mailbox's mail into one member's inbox to fix a client notification gap.
 - **W-R101 (2026-12-20)** — **A solution whose direction depends on software others maintain is checked against the installed version's release notes and the upstream work that affects the choice, including merged but unreleased changes, relevant open changes, and announced plans, keeps released behavior apart from unreleased work, and says what was checked (refines W-R18).**
     - Source: 2026-12-20, mailcow-ops: the agent proposed copying backups to a cloud drive though upstream had merged a new backup method without support for it, and wrote certificate steps for a file the installed release had replaced with UI settings.
+- **W-R102 (2026-12-20)** — **Claude Code keeps session transcripts under the directory each session started in and memory under the repository's path, and records the account that started each session, so sessions missing from `/resume` after a session starts in another directory, the project moves, or the sign-in changes are looked for in the picker's all-projects view before they are taken for lost.**
+    - Source: 2026-12-20, mailcow-ops: after a sign-in to another account, `/resume` in a new session listed none of the earlier sessions, which had started in another directory or in one renamed since.

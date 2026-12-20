@@ -74,6 +74,7 @@ Related maps, not copied here:
 | A decision lives only in chat or memory, or status from memory contradicts the Plan | [Planning and handoff](#planning-and-handoff), [Memory](#memory) |
 | A decision or correction kept only in a memory plugin's notes, or a file judged from the plugin's summary instead of the file | [Memory](#memory) |
 | A memory plugin runs agent tasks in the background, or its own plan, release, or handoff skill runs in place of a workspace owner | [Memory](#memory) |
+| Earlier sessions missing from `/resume`, or a project without its memory, after a session starts in another directory, the project moves, or the sign-in changes | [Memory](#memory) |
 | Two sessions redo one investigation, or the operator relays instructions between sessions | [Planning and handoff](#planning-and-handoff) |
 | A plan built on software others maintain without its release notes or upstream's unreleased work | [Planning and handoff](#planning-and-handoff) |
 | A duplicate implementation, history in comments, or policy hard-coded in logic | [Implementation shape](#implementation-shape) |
@@ -793,8 +794,10 @@ searchable history on the same terms.
   a memory is written and read (classification, index line, dates, stale
   entries, the snapshot loaded at start);
   [`claude-runtime.md` Memory](../../.agents/rules/claude-runtime.md#memory)
-  for Claude's mechanics (one store per config dir, what loads, what
-  subagents receive, a session-history plugin's place beside auto memory);
+  for Claude's mechanics (one store per config dir, memory and transcripts
+  kept by path, what `/resume` lists, resuming another account's session,
+  what loads, what subagents receive, a session-history plugin's place
+  beside auto memory);
   [`planning.md` Before Planning](../../.agents/rules/planning.md#before-planning)
   for searching session history with the other records;
   [`planning.md` Record Decisions When Made](../../.agents/rules/planning.md#record-decisions-when-made)
@@ -816,6 +819,9 @@ searchable history on the same terms.
 - **Symptoms**: a decision saved only to memory; a topic file without its
   `MEMORY.md` line; status reported from stale memory; a correction saved but
   not routed; a session under one config dir missing what another remembered;
+  earlier sessions missing from `/resume` after a session starts in another
+  directory, the project moves, or the sign-in changes; a moved project
+  starting without its memory;
   a subagent assumed to know remembered facts; a plugin's notes or work list
   treated as the record; a file judged from a plugin's note timeline; one
   account's history showing in another account's sessions; a plugin upgraded
