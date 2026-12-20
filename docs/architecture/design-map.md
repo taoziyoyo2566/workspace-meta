@@ -67,12 +67,15 @@ Related maps, not copied here:
 | Work stops while the operator is away, or grows because nobody could object | [Understanding requests](#understanding-requests), [Claude runtime](#claude-runtime) |
 | A floated idea is answered without what done would mean or how it would be used | [Understanding requests](#understanding-requests) |
 | An idea or a "should we...?" question is carried out, or answered with an offer to follow the operator's preference, instead of a recommendation | [Understanding requests](#understanding-requests), [Capabilities and delegation](#capabilities-and-delegation) |
+| A recommendation set beside an option presented as equally good, or a design removed or worked around without naming what it provided | [Understanding requests](#understanding-requests) |
 | A claim from memory, another session, or the operator stated as fact; "confirmed" after ruling out one cause | [Technical reasoning](#technical-reasoning) |
 | A test for the operator comes without what it tells apart or what each result would mean | [Technical reasoning](#technical-reasoning) |
+| A cause or a defect stated as fact before it was checked on the component in use, or while another explanation still fits; nothing found reported as absent; an earlier claim left standing after evidence contradicted it | [Technical reasoning](#technical-reasoning) |
 | A decision lives only in chat or memory, or status from memory contradicts the Plan | [Planning and handoff](#planning-and-handoff), [Memory](#memory) |
 | A decision or correction kept only in a memory plugin's notes, or a file judged from the plugin's summary instead of the file | [Memory](#memory) |
 | A memory plugin runs agent tasks in the background, or its own plan, release, or handoff skill runs in place of a workspace owner | [Memory](#memory) |
 | Two sessions redo one investigation, or the operator relays instructions between sessions | [Planning and handoff](#planning-and-handoff) |
+| A plan built on software others maintain without its release notes or upstream's unreleased work | [Planning and handoff](#planning-and-handoff) |
 | A duplicate implementation, history in comments, or policy hard-coded in logic | [Implementation shape](#implementation-shape) |
 | A project has no entry file for the runtime in use, or a Claude session ignores its `AGENTS.md` | [Documentation and entry files](#documentation-and-project-entry-files), [SessionStart evaluator](#sessionstart-evaluator) |
 | `/init` output copies `AGENTS.md` or workspace rules into a second rulebook | [Documentation and entry files](#documentation-and-project-entry-files), [Claude runtime](#claude-runtime) |
@@ -411,7 +414,9 @@ stands for, and whether to ask the operator or proceed on stated assumptions.
   idea answered without what done would mean or its usage scenarios; an idea
   or a "should we...?" question carried out, or answered with an offer to
   follow the operator's preference, instead of an investigated recommendation;
-  a question about one step answered with a full brief.
+  a question about one step answered with a full brief; a recommendation set
+  beside an option presented as equally good; a design removed or worked
+  around without naming what it provided.
 
 ### Technical Reasoning
 
@@ -426,8 +431,9 @@ proportion to what the decision needs.
   [Diagnose With Discriminating Probes](../../.agents/rules/reasoning.md#diagnose-with-discriminating-probes),
   [Calibrate Uncertainty And Stop](../../.agents/rules/reasoning.md#calibrate-uncertainty-and-stop).
 - **Routed by**: its row in both adapters (load-bearing premises, conflicting
-  evidence, independent judgment, competing explanations, diagnostic method);
-  the safety floor.
+  evidence, a claim of yours that evidence or a correction contradicts,
+  independent judgment, competing explanations, diagnostic method, a cause or
+  a defect presented as established); the safety floor.
 - **Enforced by**: the gate's safety-floor binding; owner and route tests in
   `tests/test_sync_codex_config.py`.
 - **Project may add**: domain evidence sources, diagnostic commands,
@@ -436,7 +442,10 @@ proportion to what the decision needs.
   as fact; "confirmed" after ruling out one cause; configuration changed on a
   guess before a read-only probe; a hypothesis table for a trivial issue;
   uncertainty that would change the decision left unstated; a test handed to
-  the operator without what it tells apart or what each result would mean.
+  the operator without what it tells apart or what each result would mean; a
+  cause or a defect stated as fact before it was checked on the component in
+  use, or while another explanation still fits; nothing found reported as
+  absent; an earlier claim left standing after evidence contradicted it.
 
 ### Planning And Handoff
 
@@ -454,9 +463,9 @@ deviations, and handoff through the owning artifact.
   Workspace-meta's Plan location:
   [`AGENTS.md` Before Editing](../../AGENTS.md#before-editing).
 - **Routed by**: its row in both adapters (non-trivial planning, a new
-  capability's design, an investigation, comparison, or experiment, findings,
-  decisions, status from memory, evidence, approval scope, deviation,
-  handoff).
+  capability's design, a solution that depends on software others maintain,
+  an investigation, comparison, or experiment, findings, decisions, status
+  from memory, evidence, approval scope, deviation, handoff).
 - **Enforced by**: lifecycle phrase tests in `tests/test_sync_codex_config.py`;
   recording decisions is prose only.
 - **Project may add**: artifact schema and locations, sources, where verified
@@ -466,7 +475,8 @@ deviations, and handoff through the owning artifact.
   history; two sessions redoing one investigation; a new Plan for routine
   feedback, or a new capability folded into an old Plan; an exception to a
   recorded decision kept only in chat; a remembered restriction used to refuse
-  a request instead of being raised once.
+  a request instead of being raised once; a plan built on software others
+  maintain without its release notes or upstream's unreleased work.
 
 ## Building And Checking
 

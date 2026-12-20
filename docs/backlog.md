@@ -69,8 +69,13 @@ calls for, decided by the operator on 2026-11-14.
 
 Owner: workspace-meta.
 
-- A UserPromptSubmit reminder hook, deferred. Restart: a misreading or a missed
-  similar problem recurs.
+- A UserPromptSubmit reminder hook, deferred. Unchecked claims recurred after
+  W-R43 and W-R59 (W-R98), which meets the threshold for proposing it.
+  Restart: an audit of the next long Claude Code session on a synced host,
+  with `scripts/session_digest.py` for the rule reads and the turns themselves
+  for the conversational events, finds an owner's method text unavailable
+  before an event it governs; or a misreading, a missed similar problem, or an
+  unchecked claim recurs. It would point to the owners, not repeat them.
 - Not yet exercised: a real AskUserQuestion round, an ask-then-proceed over
   several turns, a real `/interview` run, and the tie-break clause for a
   request that fits two depths.

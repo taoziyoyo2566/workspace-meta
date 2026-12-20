@@ -44,6 +44,12 @@ A question whether to take one step of the work at hand, such as a check
 before a deployment, gets your recommendation and its reason without the
 brief; what would happen every time from now on is an idea.
 
+Any recommendation names one choice first, one per scenario when step 7 finds
+that the choices differ, with the steps it needs; a rejected option gets one
+line saying why it lost. When the choice turns on a tradeoff only the operator
+can weigh, ask about that tradeoff (Ask Or Proceed) instead of setting the
+options side by side as equals.
+
 1. State the goal behind the request in one sentence: what the operator wants
    to be true afterwards. For a request in several parts, state each part's
    goal and the goal they share.
@@ -59,7 +65,12 @@ brief; what would happen every time from now on is an idea.
    floats: investigate it and open with your own recommendation and its
    evidence, also when the evidence supports the idea, and do not adopt or
    start it because the operator raised it. When it would change a recorded
-   decision, name the decision and say whether its reasons still hold.
+   decision, name the decision and say whether its reasons still hold. Before
+   proposing to remove, bypass, or work around a design already in place, list
+   what it provides, marking the roles you inferred as assumptions, and check
+   that the proposal keeps the goal and those functions for everyone the design
+   serves. Name any loss; a workaround that changes the goal is not a fix.
+   Choose the layer to change from the diagnosed cause.
 4. Carry each requirement you derived as an assumption (`reasoning.md`): show
    it, and do not use it to rule options out.
 5. State what done means: the observable result, the quality it needs, and the

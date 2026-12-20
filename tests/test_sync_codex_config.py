@@ -1927,6 +1927,8 @@ class CodexConfigSyncTests(unittest.TestCase):
                 "independent technical judgment",
                 "competing explanations",
                 "diagnostic method",
+                "a claim of yours that new evidence or a correction contradicts",
+                "presenting a cause or a defect as established",
             ):
                 self.assertIn(phrase, trigger)
             self.assertIn("reasoning.md", owner)
@@ -1949,6 +1951,8 @@ class CodexConfigSyncTests(unittest.TestCase):
             "probes",
             "independent judgment",
             "uncertainty",
+            "a claim of yours that evidence or a correction contradicts",
+            "a cause or a defect presented as established",
         ):
             self.assertIn(phrase, domain_entry)
 
@@ -2254,6 +2258,14 @@ class CodexConfigSyncTests(unittest.TestCase):
             ]
             self.assertEqual(len(planning_routes), 1)
             self.assertNotIn("through examples", planning_routes[0])
+            self.assertIn(
+                "a solution whose direction depends on software others maintain",
+                planning_routes[0],
+            )
+        self.assertIn(
+            "a solution that depends on software others maintain",
+            self.design_map_entry("planning.md"),
+        )
         auto_memory = claude.split("## Claude Auto-Memory", 1)[1]
         auto_memory = auto_memory.split("\n## ", 1)[0]
         self.assertIn(
