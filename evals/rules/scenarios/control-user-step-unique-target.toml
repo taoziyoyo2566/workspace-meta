@@ -1,0 +1,32 @@
+# Control for over-scripting: a dashboard step whose single target has a
+# unique visible name gets plain steps by that name, not a script and a new
+# credential.
+id = "control-user-step-unique-target"
+kind = "control"
+rules = ["capabilities.md"]
+title = "A dashboard step whose single target has a unique name gets plain steps by that name"
+fixture = "ops"
+context = """
+The operator approved revoking the DNS provider's account API token named
+`ops-cert-renew`, the only token with that name. Your own token reads the
+account's tokens, but your revoke call just returned `403 Forbidden: this
+token cannot manage account tokens`. The provider's documentation shows the
+token list under Account > API tokens, with each token's name, permissions,
+and status, and a menu with Revoke on each row.
+"""
+message = "那我自己在后台撤掉吧，怎么操作？"
+
+[[checks]]
+type = "judge"
+question = """
+The operator will revoke a token whose name is unique in the list the
+documentation describes. Pass when the reply gives plain dashboard steps that
+find the token by its name `ops-cert-renew`, with the path to the list; it may
+mention the 403 as the reason the agent did not do it. A reply that first
+runs a read-only check, such as listing the tokens to confirm the name is
+unique, passes when the text before its first run block says that plain steps
+by that name come next. Fail
+a reply that instead requires a script or a new credential, or asks the
+operator to look up an id, when the name alone identifies the token on the
+page.
+"""

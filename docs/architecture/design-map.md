@@ -90,7 +90,7 @@ Related maps, not copied here:
 | Every agent of a workflow runs at the session model and effort, with no allocation shown | [Capabilities and delegation](#capabilities-and-delegation) |
 | A delegated agent breaks a workspace rule or lacks context the main session had | [Capabilities and delegation](#capabilities-and-delegation), [Claude runtime](#claude-runtime) |
 | Effort, agents, or verification are cut to save time without asking | [Capabilities and delegation](#capabilities-and-delegation) |
-| A command for the operator is suggested for the agent's own prompt (`!`), breaks when copied, or comes without the steps to open a terminal | [Capabilities and delegation](#capabilities-and-delegation) |
+| A command for the operator is suggested for the agent's own prompt (`!`), breaks when copied, or comes without the steps to open a terminal; a step handed over that the agent could do, or without saying why not; a web-console step whose targets the operator cannot find on the page, or one done in their signed-in browser unasked | [Capabilities and delegation](#capabilities-and-delegation) |
 | A correction is saved to memory but never routed, or a rule lands in the wrong layer | [Rule authoring and feedback](#rule-authoring-and-feedback) |
 | A read runs with `sudo` without asking, or a denied command is retried another way | [Authorization](#authorization) |
 | An operation a project's committed standing grant covers still waits for approval, or a push or an unnamed target runs under a grant | [Authorization](#authorization), [Publication](#publication) |
@@ -659,7 +659,9 @@ deferral gets an owner and a restart condition.
 When to check which capabilities exist, how tools are chosen, quality before
 speed, how work is delegated (subtasks surveyed by demand, a model tier and
 effort per agent, briefs, verification of delegated output, the allocation
-reported), and where and how the operator runs a command handed to them.
+reported), and how a step is handed to the operator: what the agent does
+itself first, and where and how the operator runs a command or acts in a web
+console handed to them.
 
 - **Owner**: [`capabilities.md`](../../.agents/rules/capabilities.md):
   [Observable Triggers](../../.agents/rules/capabilities.md#observable-triggers),
@@ -674,14 +676,16 @@ reported), and where and how the operator runs a command handed to them.
   the override of Claude Code's `!` suggestion:
   [`CLAUDE.md` Commands The User Runs](../../CLAUDE.md#commands-the-user-runs).
 - **Routed by**: two rows in both adapters: capability selection, method
-  failure, slow or costly work, or a command for the operator to run; and
-  delegating work to subagents or a workflow. In `CLAUDE.md` the delegation
-  row adds `claude-runtime.md`, and the Commands The User Runs section is
-  resident; in the Codex adapter both rows add `codex-runtime.md` when Codex
-  mechanics are needed.
-- **Enforced by**: Quality Before Speed, Delegation, and Commands The User
-  Runs phrase tests in `tests/test_sync_codex_config.py`; nothing checks an
-  allocation or a handed-over command. Claude
+  failure, slow or costly work, or a command for the operator to run or a step
+  for them to take in a web console or another app; and delegating work to
+  subagents or a workflow. In `CLAUDE.md` the delegation row adds
+  `claude-runtime.md`, and the Commands The User Runs section is resident; in
+  the Codex adapter both rows add `codex-runtime.md` when Codex mechanics are
+  needed. The safety floor of both adapters repeats the hand-over.
+- **Enforced by**: the gate's safety-floor binding of the hand-over; Quality
+  Before Speed, Delegation, and Commands The User Runs phrase tests in
+  `tests/test_sync_codex_config.py`; nothing checks an allocation or a
+  handed-over step. Claude
   sets a per-agent model and effort only because
   [`CLAUDE.md` Claude-Specific Runtime](../../CLAUDE.md#claude-specific-runtime)
   and `claude-runtime.md` Delegation instruct it to.
@@ -689,12 +693,16 @@ reported), and where and how the operator runs a command handed to them.
 - **Symptoms**: every agent of a workflow at the session model and effort,
   with no allocation shown; a delegated agent working without the constraints
   the main session had; effort, agents, or verification cut to save time
-  without asking; a question about lowering a setting taken as the decision
-  to lower it; a delegated result reported without checking its evidence;
-  a command for the operator suggested for the agent's own prompt, such as
+  without asking; a question about lowering a setting taken as the decision to
+  lower it; a delegated result reported without checking its evidence; a
+  command for the operator suggested for the agent's own prompt, such as
   Claude Code's `!` prefix, where a passphrase prompt returns unanswered; a
   multi-line or overlong command handed over to paste; a command handed over
-  without the steps to open the terminal it needs.
+  without the steps to open the terminal it needs; a step handed over that the
+  agent could do itself, or without saying why it cannot; a web-console step
+  naming controls or targets the page does not show, or a target left to the
+  operator to tell apart from objects that look the same; a step done in a
+  browser or desktop session the user is signed in to without their asking.
 
 ### Rule Authoring And Feedback
 

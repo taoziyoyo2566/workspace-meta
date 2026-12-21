@@ -2805,6 +2805,8 @@ class CodexConfigSyncTests(unittest.TestCase):
             self.assertEqual(len(routes), 1)
             route_trigger = routes[0].strip("|").split("|", 1)[0]
             self.assertIn("a command for the user to run", route_trigger)
+            # Steps in a web console route here too (W-R104).
+            self.assertIn("a step for them to take in a web console", route_trigger)
             self.assertNotIn("in their own terminal", route_trigger)
             self.assertIn("rules/capabilities.md`", routes[0])
 
@@ -2818,7 +2820,7 @@ class CodexConfigSyncTests(unittest.TestCase):
             for line in feedback.splitlines()
             if line.startswith("| `.agents/rules/capabilities.md`")
         )
-        for entry_id in ("W-R62", "W-R65"):
+        for entry_id in ("W-R62", "W-R65", "W-R104"):
             self.assertEqual(feedback.count(f"- **{entry_id} ("), 1)
             self.assertIn(entry_id, row)
 

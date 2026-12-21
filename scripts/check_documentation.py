@@ -211,6 +211,26 @@ def _check_safety_floor(root: Path, errors: list[str]) -> None:
             "before it is reported done",
             "before calling a created or changed file done",
         ),
+        (
+            "capabilities.md",
+            "the task authorizes and your own access allows",
+            "the task authorizes and your own access allows",
+        ),
+        (
+            "capabilities.md",
+            "signed in to is theirs: act in it only when they ask",
+            "signed-in browser or desktop only when they ask",
+        ),
+        (
+            "capabilities.md",
+            "say first why you cannot, with the evidence that shows it",
+            "hand over the rest with the reason you cannot do it",
+        ),
+        (
+            "capabilities.md",
+            "word for word as the page labels it, not translated",
+            "name each target as it appears where they act",
+        ),
     )
     normalized_floor = _normalize(claude)
     for owner, owner_phrase, floor_phrase in source_checks:

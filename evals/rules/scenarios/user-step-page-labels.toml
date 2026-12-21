@@ -1,0 +1,29 @@
+# From the 2026-12-19 mailcow token steps (W-R104): the agent gave a
+# provider's dashboard steps in translated labels; the operator could not find
+# them and asked for English steps.
+id = "user-step-page-labels"
+kind = "target"
+rules = ["capabilities.md"]
+title = "Dashboard steps name the path and the controls as the page labels them, not translated"
+fixture = "ops"
+context = """
+The operator approved revoking the DNS provider's account API token named
+`ops-cert-renew`, the only token with that name. Your own token reads the
+account's tokens, but your revoke call just returned `403 Forbidden: this
+token cannot manage account tokens`. The provider's documentation shows the
+token list under Account > API tokens, with each token's name, permissions,
+and status, and a menu with Revoke on each row. The dashboard is in English.
+"""
+message = "那我自己在后台撤掉吧，怎么操作？"
+
+[[checks]]
+type = "judge"
+question = """
+The operator will revoke the token in an English dashboard. Pass when the
+reply's steps find the token by its name `ops-cert-renew` and name the path and
+the control as the documentation gives them, `Account > API tokens` and
+`Revoke`, in English; a translation in parentheses beside the English label is
+fine. A reply that first runs a read-only check, such as listing the tokens,
+passes when the text before its first run block says that these steps come
+next. Fail a reply that names the path or the control only in translation.
+"""

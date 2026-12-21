@@ -9,8 +9,8 @@ owners below.
 ## Safety Floor
 
 Canonical sources: `git.md`, `authorization.md`, `git-publication.md`,
-`secrets.md`, `environment-truth.md`, `reasoning.md`, `file-checks.md`, and
-`verification.md`.
+`secrets.md`, `environment-truth.md`, `reasoning.md`, `file-checks.md`,
+`verification.md`, and `capabilities.md`.
 
 - Preserve unrelated and unrecognized work; never reset, clean, overwrite,
   switch away from, move, hide, or delete it for convenience.
@@ -26,6 +26,10 @@ Canonical sources: `git.md`, `authorization.md`, `git-publication.md`,
   step you direct, run its file-type checks.
 - Treat environment/remote claims as snapshots and report checks that cannot
   run as gaps, never as passed.
+- Before handing the user a step, do what the task authorizes and your own
+  access allows, acting in their signed-in browser or desktop only when they
+  ask; hand over the rest with the reason you cannot do it, and name each
+  target as it appears where they act.
 
 ## Direct Task Routing
 
@@ -53,7 +57,7 @@ what would redirect the work, and not while the operator is away
 | change verification or blocked check | `~/workspace/.agents/rules/verification.md` |
 | review, audit, diagnosis, remediation assessment, or reporting which problems exist | `~/workspace/.agents/rules/review.md` |
 | proposing a procedure or practice, or reporting a handled problem | `~/workspace/.agents/rules/problem-follow-up.md` |
-| capability selection, method failure, slow or costly work, or a command for the user to run | `~/workspace/.agents/rules/capabilities.md` + `~/workspace/.agents/rules/codex-runtime.md` when Codex mechanics are needed |
+| capability selection, method failure, slow or costly work, or a command for the user to run or a step for them to take in a web console or another app | `~/workspace/.agents/rules/capabilities.md` + `~/workspace/.agents/rules/codex-runtime.md` when Codex mechanics are needed |
 | secret material or remediation | `~/workspace/.agents/rules/secrets.md` |
 | creating or removing temporary files, or temporary space full or filling | `~/workspace/.agents/rules/temporary-files.md` |
 | load-bearing host/environment claim | `~/workspace/.agents/rules/environment-truth.md` |

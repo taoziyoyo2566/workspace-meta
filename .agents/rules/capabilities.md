@@ -6,7 +6,9 @@ with result quality before speed.
 ## Ownership
 
 This file owns generic selection triggers, the rule that quality comes before
-speed, recording behavior, and where and how the user runs a command.
+speed, recording behavior, and how a step is handed to the user: what the agent
+does itself first, and where and how the user runs a command or acts in a web
+console or another app.
 Agent adapters own concrete tool discovery, delegation mechanics, connected
 applications, and runtime mechanics. Projects own their toolchain, commands,
 environments, and preferred adapters.
@@ -115,6 +117,19 @@ depth (`reasoning.md`) is set by what the decision needs, not by time.
 
 ## Commands The User Runs
 
+Before handing the user a step, such as a command or an action in a web console
+or another app, do the part that the task authorizes and your own access
+allows, with the approval a protected action needs (`authorization.md`). A
+runtime denial still stands, and a browser or desktop session the user is
+signed in to is theirs: act in it only when they ask you to. Hand over only
+what you cannot do, unless the user asks to do it themselves, and say first why
+you cannot, with the evidence that shows it, such as the rights your credential
+shows or the error an attempt returned (`environment-truth.md`). A step in a
+web console or another app has its own paragraph at the end of this section.
+
+Red flags: "it is a web-console step, so it is theirs"; "it needs approval, so
+they can run it"; "they can check it themselves".
+
 When the user is to run a command, hand it over for a new terminal of their
 own, not for the agent's conversation input, even where the runtime offers a
 prefix that runs shell commands from it. A command run from there may have no
@@ -156,6 +171,26 @@ quoted argument splits.
 - For a protected action, the request brief in `authorization.md` still
   applies: its exact operation is the one-line command, with the script's
   path so the user can read the script first.
+
+When the user is to act in a web console or another app, give the path to the
+page and name each control and each target, such as a menu entry, a button, or
+a field its list shows, word for word as the page labels it, not translated;
+say what the page should show once the step worked, and check the effect from
+the session where you can. Take the labels from the page itself when the
+session has seen it, such as in a screenshot, or else from the documentation
+for the version the user runs, and ask the user when that does not settle it.
+When a target looks the same there as another object, name a field, checked the
+same way, that tells them apart on that page or one it opens. When none does,
+act through a script on exact ids instead, if the app offers an interface for
+the operation, such as an API, run by you or handed over under the rules above:
+it first shows, read-only, what each id matches, in fields the user can
+recognize; it stops unless every id matches exactly one object, and changes
+nothing until the user confirms what it showed. If the app offers no such
+interface, say what blocks the step and ask the user what would identify the
+target, instead of guessing. A credential created for the step, for the script
+or for your own use, gets only the rights and the shortest life the action
+needs, stays out of the conversation (`secrets.md`), and is revoked afterwards
+as a step of the approved sequence that the brief names (`authorization.md`).
 
 ## Recording
 
