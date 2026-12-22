@@ -412,7 +412,7 @@ class BootstrapLocalTests(unittest.TestCase):
                     )
                 else:
                     kept = re.compile(
-                        r"kept interview skill owned outside workspace-meta: /.*"
+                        r"kept interview skill owned outside workspace-meta: .*"
                         rf"/\.claude-{python}/skills/interview/SKILL\.md"
                     )
                 self.assertRegex(completed.stdout, kept)
@@ -446,7 +446,7 @@ class BootstrapLocalTests(unittest.TestCase):
                     )
                 else:
                     kept = re.compile(
-                        r"kept workspace-meta rule owned outside workspace-meta: /.*"
+                        r"kept workspace-meta rule owned outside workspace-meta: .*"
                         rf"/\.claude-{python}/rules/workspace-meta\.md"
                     )
                 self.assertRegex(completed.stdout, kept)

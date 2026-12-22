@@ -26,6 +26,12 @@ SYNC = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SYNC)
 
 SCRIPT_NAMES = ("workspace_status.py", "claude_status_line.py")
+# The shells that a machine may lack; Windows always has cmd, and Git its bash.
+SHELLS = (
+    ("powershell", "pwsh")
+    if os.name == "nt"
+    else ("sh", "bash", "zsh", "fish", "pwsh")
+)
 # Stands in for both scripts and reports how it was run.
 STAND_IN = """\
 import json, sys
@@ -36,11 +42,10 @@ print(json.dumps({"argv": sys.argv[1:], "stdin": sys.stdin.read(), "name": __nam
 def shell_invocations(name: str, command: str) -> dict[str, list[str] | str]:
     """How the agent of a command hands it to each shell it may find here."""
     if os.name != "nt":
-        shells = ("sh", "bash", "zsh", "fish", "pwsh")
-        return {shell: [shell, "-c", command] for shell in shells if shutil.which(shell)}
+        return {shell: [shell, "-c", command] for shell in SHELLS if shutil.which(shell)}
     invocations: dict[str, list[str] | str] = {
         shell: [shell, "-NoProfile", "-Command", command]
-        for shell in ("powershell", "pwsh")
+        for shell in SHELLS
         if shutil.which(shell)
     }
     if name == "codex":
@@ -113,6 +118,13 @@ class InstalledCommandTests(unittest.TestCase):
             check=True,
             capture_output=True,
         )
+
+    def test_a_shell_missing_here_shows_as_skipped(self) -> None:
+        # The other tests leave it out, which must not read as passed.
+        for shell in SHELLS:
+            with self.subTest(shell=shell):
+                if not shutil.which(shell):
+                    self.skipTest(f"{shell} is not installed, so it is not tested")
 
     def test_every_shell_runs_the_pinned_script_with_its_input(self) -> None:
         payload = {"cwd": "/caf\u00e9/\u5de5\u4f5c"}
