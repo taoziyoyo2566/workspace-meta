@@ -52,9 +52,33 @@ directory, and has no import syntax.
 How another runtime's session has Codex review its work (`review.md`
 Independent Review). Checked on codex-cli 0.179.0; after a Codex update, have
 a first run and a resumed run each attempt a write, and confirm in each
-session record that the write was refused and the settings below held, before
-relying on this section.
+session record that the write was refused and the settings below held, and
+have one usage check, on an account with usage limits, print a decision
+rather than `unchecked`, before relying on this section.
 
+- Start each round, a first run or a resume, through the usage check:
+  `python3 ~/workspace/scripts/codex_review_round.py -- <command>`, where
+  `<command>` is the run below. The script holds a lock on this host for the
+  round, reads the account's live usage limits through a one-shot Codex app
+  server, and starts the round when what is left covers what a round of that
+  kind needs (a resume soon after its previous round needs less), or,
+  reported as `unchecked`, when the read fails; it prints its decision and,
+  after the round, how the account's usage changed during it, other activity
+  on the account included. Keep those lines with the evidence.
+  - On `no-go` the round does not start. Run the check again after the
+    earliest re-check time it printed, or after the round that holds the lock
+    ends; when it printed no time, or the operator will not wait that long,
+    report the gap as `review.md` Independent Review says.
+  - On `unchecked`, report it, with the reason its line gives, with the
+    review's result. When two rounds in a row are `unchecked` on an account
+    with usage limits, report that to the operator as a fault in the check.
+  - The needs are the script's defaults. Only the operator changes them: for
+    every host by approving a change to the defaults, or on one host in the
+    settings file the script's `--help` names; a session does not edit that
+    file. When the usage change printed for a round is above the need for its
+    kind, or the operator changes the reviewer's model, effort, or account
+    plan, bring the printed changes and the needs to the operator, with any
+    other activity on the account during those rounds that you know of.
 - Run `codex exec -s read-only -c 'approvals_reviewer="user"'
   -c 'approval_policy="never"' --ignore-rules --disable hooks --disable apps
   --disable memories --output-schema <schema file> -o <answer file> --json -`
@@ -92,10 +116,16 @@ relying on this section.
   answer, for write attempts, the read-only sandbox, and the approval policy
   `never` before relying on the answer; under these settings a shell write
   fails with `Read-only file system` and a patch is rejected.
+- A round that stopped at the usage limit has no usable answer: its session
+  record has a `task_complete` event with the error `usage_limit_exceeded`,
+  which the usage check's last line says to look for when the account was at
+  a limit by the round's end. Do not use its answer; keep its files and lines
+  with the evidence, and start it again through the usage check.
 - `codex exec resume <session id>` takes no `-s`: resume the reviewer for the
   targeted re-review with `-c 'sandbox_mode="read-only"'`, the same two approval
-  overrides, and the same four flags. The resumed session keeps the first
-  review's context and appends to the same session record.
+  overrides, and the same four flags, through the usage check.
+  The resumed session keeps the first review's context and appends to the same
+  session record.
 
 ## Configuration Boundary
 

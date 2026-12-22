@@ -85,7 +85,7 @@ Related maps, not copied here:
 | A file called done is broken: duplicate keys, trailing spaces, a new warning ignored | [File checks](#file-checks) |
 | "Done" without functional proof, or a blocked check reported as passed | [Verification](#verification) |
 | A problem list holds planned work, unverified claims, or misread metrics | [Review and problem reports](#review-and-problem-reports) |
-| A cross-surface or multi-phase plan, a behavior-changing shared-rule change, or content about another vendor's runtime reaches the operator without another vendor's review, or the reviewer could write | [Review and problem reports](#review-and-problem-reports), [Codex runtime](#codex-runtime), [Claude runtime](#claude-runtime) |
+| A cross-surface or multi-phase plan, a behavior-changing shared-rule change, or content about another vendor's runtime reaches the operator without another vendor's review, the reviewer could write, or a review round stopped at the reviewer's usage limit | [Review and problem reports](#review-and-problem-reports), [Codex runtime](#codex-runtime), [Claude runtime](#claude-runtime) |
 | "Fixed" with no cause or prevention, or a proposal contradicts a recorded decision | [Proposals and follow-up](#proposals-and-problem-follow-up) |
 | Every agent of a workflow runs at the session model and effort, with no allocation shown | [Capabilities and delegation](#capabilities-and-delegation) |
 | A delegated agent breaks a workspace rule or lacks context the main session had | [Capabilities and delegation](#capabilities-and-delegation), [Claude runtime](#claude-runtime) |
@@ -773,7 +773,8 @@ portable behavior.
 
 Codex mechanics only: sandbox and escalation, execpolicy, deferred tool
 discovery, Codex's project entry files, the configuration boundary, and how
-Codex runs as a read-only reviewer for another runtime's session.
+Codex runs as a read-only reviewer for another runtime's session, each round
+after a check of the account's usage limits.
 
 - **Owner**: [`codex-runtime.md`](../../.agents/rules/codex-runtime.md):
   [Sandbox And Escalation](../../.agents/rules/codex-runtime.md#sandbox-and-escalation),
@@ -787,15 +788,22 @@ Codex runs as a read-only reviewer for another runtime's session.
   reads Read-Only Review Runs through `review.md` Independent Review.
 - **Enforced by**: the gate's runtime-module routing check; adapter route
   tests in `tests/test_sync_codex_config.py`; the cross-runtime review test
-  checks Read-Only Review Runs. Executable approvals stay host-local in
-  `~/.codex/rules/*.rules`.
+  checks Read-Only Review Runs. `scripts/codex_review_round.py` makes the
+  usage check before each review round executable, and
+  `tests/test_codex_review_round.py` checks its decisions, the three messages
+  its read sends, the lock it holds through the round, and the stop of a read
+  that hangs or of a round when the script is stopped; starting each round
+  through it is a required step that nothing enforces. Executable approvals
+  stay host-local in `~/.codex/rules/*.rules`.
 - **Project may add**: project Codex configuration within the project layer.
 - **Symptoms**: Codex asking approval for each safe read; broad shell allow
   rules; `~/.codex/rules` content copied into a repository; model choices
   pushed into managed configuration; a Codex review run without the
   read-only sandbox, the approval overrides, `--ignore-rules`, or disabled
   hooks, apps, and memories, or a resumed one without them; a Codex review
-  answer trusted without its session record.
+  answer trusted without its session record; a review round started with too
+  little usage left, or two at once; the answer of a round cut off at the
+  usage limit used, or the round run again without a new check.
 
 ### Memory
 

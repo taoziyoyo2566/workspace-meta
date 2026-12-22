@@ -24,8 +24,9 @@
 - 逐条核对每条意见的证据
   （[`review.md` Problem Reports](../../.agents/rules/review.md#problem-reports)），
   分成接受、不接受、由 operator 决定三类，各附建议，交给 operator。
-- 请求、输出格式、答案、事件日志、实际运行的命令行、起止时间和退出码，以及审阅方
-  runtime 模块指明的完整记录的摘录（附来源路径和 sha256），都留在证据库。
+- 请求、输出格式、答案、事件日志、实际运行的命令行、起止时间和退出码、额度检查
+  打印的各行（审阅方 runtime 模块要求时），以及审阅方 runtime 模块指明的完整记录的
+  摘录（附来源路径和 sha256），都留在证据库。
 - 改完后做一次针对性复审（第 3 节），然后停止
   （[`review.md` Completion](../../.agents/rules/review.md#completion)）。
 

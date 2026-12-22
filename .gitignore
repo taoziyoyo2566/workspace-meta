@@ -39,6 +39,7 @@
 !scripts/verify_committed_copy.sh
 !scripts/change_flow_bundle.sh
 !scripts/session_digest.py
+!scripts/codex_review_round.py
 !tests/
 !tests/test_sync_codex_config.py
 !tests/test_workspace_status.py
@@ -50,6 +51,7 @@
 !tests/test_verify_committed_copy.py
 !tests/test_change_flow_bundle.py
 !tests/test_session_digest.py
+!tests/test_codex_review_round.py
 !.github/
 !.github/workflows/
 !.github/workflows/checks.yml

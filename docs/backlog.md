@@ -53,6 +53,10 @@ calls for, decided by the operator on 2026-11-14.
   answer and the session record, deferred. Restart: the template has been used
   two or three times, each use kept in the evidence store, or a manual step was
   missed.
+- Enforcing the usage check before each Codex review round, deferred: the
+  script above would run it itself, or a hook would refuse a review run started
+  without it. Restart: a review round stops at the usage limit after the check
+  became a required step.
 - No `claude -p` setup has been shown to refuse writes (Claude Code 2.1.325),
   so Claude cannot yet be the reviewer. Restart: work that needs Claude's
   review. Start from a run with only reading tools (`--tools`), no MCP servers
@@ -233,8 +237,11 @@ wants that status line converged.
 Owner: workspace-meta. CI runs the tests, the installer, and the installed
 commands on macOS and Windows, but no real Claude Code or Codex session has
 used them there, and open Codex bugs affect its hooks on Windows
-(openai/codex#38168, openai/codex#66000). Restart: the first macOS or Windows
-host.
+(openai/codex#38168, openai/codex#66000). The usage check that
+`codex-runtime.md` requires before each Codex review round,
+`scripts/codex_review_round.py`, needs `flock` and process groups, so it does
+not run on native Windows, and its tests skip there. Restart: the first macOS
+or Windows host.
 
 ## Next Release
 

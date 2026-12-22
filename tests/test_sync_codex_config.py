@@ -2799,6 +2799,46 @@ class CodexConfigSyncTests(unittest.TestCase):
             self.assertEqual(len(rows), 1, owner)
             self.assertIn("W-R96", rows[0])
 
+    def test_codex_review_rounds_start_through_the_usage_check(self) -> None:
+        # Each Codex review round starts through scripts/codex_review_round.py
+        # (W-R105); the rule names the decisions the script prints.
+        codex = (self.rules_dir / "codex-runtime.md").read_text()
+        self.assertEqual(codex.count("## Read-Only Review Runs"), 1)
+        runs = codex.split("## Read-Only Review Runs", 1)[1].split("\n## ", 1)[0]
+        flat = " ".join(runs.split())
+        self.assertIn("python3 ~/workspace/scripts/codex_review_round.py", flat)
+        self.assertTrue((ROOT / "scripts" / "codex_review_round.py").is_file())
+        script = (ROOT / "scripts" / "codex_review_round.py").read_text()
+        for verdict in ("go", "no-go", "unchecked"):
+            self.assertIn(f'"{verdict}"', script, verdict)
+        for invariant in (
+            "On `no-go` the round does not start",
+            "On `unchecked`, report it",
+            "two rounds in a row are `unchecked`",
+            "a session does not edit that file",
+            "report the gap as `review.md` Independent Review says",
+            "`usage_limit_exceeded`",
+            "Do not use its answer; keep its files and lines with the evidence",
+            "the same four flags, through the usage check",
+            "print a decision rather than `unchecked`",
+        ):
+            self.assertIn(invariant, flat)
+        self.assertIn("额度检查", (ROOT / "docs/runbooks/cross-runtime-review.md").read_text())
+        entry = self.design_map_entry("codex-runtime.md")
+        for name in ("scripts/codex_review_round.py", "tests/test_codex_review_round.py"):
+            self.assertIn(name, entry)
+        self.assertIn("required step that nothing enforces", entry)
+        self.assertIn(
+            "Enforcing the usage check before each Codex review round, deferred",
+            " ".join((ROOT / "docs" / "backlog.md").read_text().split()),
+        )
+        register = (ROOT / "feedback-register.md").read_text()
+        self.assertEqual(register.count("- **W-R105 ("), 1)
+        rows = [line for line in register.splitlines()
+                if line.startswith("| `.agents/rules/codex-runtime.md` |")]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("W-R105", rows[0])
+
     def test_commands_the_user_runs_have_routed_owners(self) -> None:
         # A command the user runs goes to a new terminal of their own (W-R62)
         # and stays short enough to copy as one line (W-R65); the Claude
