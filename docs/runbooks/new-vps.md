@@ -66,7 +66,7 @@ git status --short --branch
 
 ### 已经存在目录
 
-先确认它确实是 workspace-meta 根目录；不要对含有未知改动的目录直接覆盖、
+先查看它是不是 workspace-meta 根目录；不要对含有未知改动的目录直接覆盖、
 清理或重新初始化：
 
 ```bash
@@ -74,6 +74,25 @@ git -C "$HOME/workspace" rev-parse --show-toplevel
 git -C "$HOME/workspace" remote -v
 git -C "$HOME/workspace" status --short --branch
 ```
+
+如果 `~/workspace` 存在、非空，但还不是 Git 仓库（上面的命令报
+`not a git repository`），在原地接入：
+
+```bash
+cd "$HOME/workspace"
+git init -b main
+git remote add origin <workspace-meta-remote>
+git fetch origin
+git checkout --no-overwrite-ignore main
+```
+
+不要省略 `--no-overwrite-ignore`：Git 默认会直接覆盖被 ignore 规则匹配的同名
+文件。带上它，本机已有与受版本管理文件同名的文件时，Git 会列出它们并拒绝
+切换。先把这些文件移到 `~/workspace` 之外备份，再重新运行同一条
+`git checkout` 命令，最后对照备份，手工合并只在本机有的改动。
+其他文件由反向白名单忽略，保持不动。
+
+如果它已是另一个仓库，停下来先查明用途，不要改它的 remote。
 
 确认 workspace-meta 选中的 Python：
 
@@ -285,7 +304,7 @@ claude-mem 不属于 workspace-meta 集成，装不装由你决定。安装前�
   的快进更新，然后运行交互式托管配置同步和只读收敛检查。
 - **Why now**：让当前 checkout 和主机托管配置包含指定的 workspace-meta 变更。
 - **Target / effect**：`git fetch` 更新当前仓库的 `origin` 引用；可选
-  `git merge --ff-only origin/main` 更新当前 checkout；`make sync` 先显示当前
+  `git merge --ff-only --no-overwrite-ignore origin/main` 更新当前 checkout；`make sync` 先显示当前
   checkout 与本机托管值的差异，只在确认后写入这些托管值。
 - **Risk / recovery**：merge 只允许已审核且可快进的范围；发现本地改动或范围不明
   时停止，不 stash、reset、clean 或覆盖它们。主机配置变更失败时按第 6 节修复并
@@ -302,7 +321,7 @@ cd "$HOME/workspace"
 git fetch origin
 git status --short --branch
 # 审核 incoming commits 和本地改动后，按你的发布/更新决定执行更新
-# 例如干净且确认只需快进时：git merge --ff-only origin/main
+# 例如干净且确认只需快进时：git merge --ff-only --no-overwrite-ignore origin/main
 
 make sync
 make agent-sync-check

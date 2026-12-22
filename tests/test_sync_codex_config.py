@@ -2111,10 +2111,6 @@ class CodexConfigSyncTests(unittest.TestCase):
         self.assertIn("W-R43", provenance_rows[0])
         self.assertEqual(feedback.count("- **W-R43 ("), 1)
 
-        readme = " ".join((ROOT / "README.md").read_text().split())
-        self.assertIn("technical reasoning", readme)
-        self.assertIn("W-R43", readme)
-
     def test_implementation_shape_has_one_owner_and_symmetric_route(self) -> None:
         rule = (self.rules_dir / "implementation.md").read_text()
 

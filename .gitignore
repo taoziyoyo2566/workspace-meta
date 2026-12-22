@@ -1,6 +1,7 @@
 *
 !.gitignore
 !README.md
+!LICENSE
 !Makefile
 !AGENTS.md
 !CLAUDE.md
