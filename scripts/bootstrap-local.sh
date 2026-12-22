@@ -14,14 +14,19 @@ case "${1:-}" in
 Usage: make bootstrap [CLAUDE_CONFIG_DIRS="DIR:DIR..."]
        [CLAUDE_CONFIG_DIRS="DIR:DIR..."] ./scripts/bootstrap-local.sh [--write-codex]
 
+On Windows, run it in Git Bash and separate the dirs with ";".
+
+The checkout must be ~/workspace, the path every installed piece uses; from
+anywhere else the run reports that it is incomplete and exits 1.
+
 Configures host-local workspace-meta integration (per-host; nothing here is
 committed — the installer lives in the repo, the generated host files do not):
   - sets this repo's core.hooksPath to .githooks; a missing or non-executable
     pre-commit guard makes the run report that it is incomplete and exit 1
   - checks global git identity without writing identity values
   - synchronizes workspace-meta-owned hooks and status line into settings.json
-    of every Claude config dir. CLAUDE_CONFIG_DIRS is a colon-separated list
-    of absolute or ~/ paths; unset, the sync discovers ~/.claude plus every
+    of every Claude config dir. CLAUDE_CONFIG_DIRS lists absolute or ~/ paths,
+    separated like PATH; unset, the sync discovers ~/.claude plus every
     ~/.claude-* dir holding a .claude.json, skips names that look like a copy
     or backup, and prints both lists before it writes a config dir (without
     Python 3.11+, only the skills and rules are installed, into ~/.claude when
@@ -66,28 +71,50 @@ die() {
   exit 2
 }
 
+windows=false
+case "${OSTYPE:-}" in
+  msys*|cygwin*)
+    windows=true
+    # The agents and Python take the home from USERPROFILE, whatever HOME says.
+    # Write paths as C:/...: Python and Git cannot read /c/..., and the shell
+    # does not convert every path, or none with MSYS_NO_PATHCONV set.
+    HOME="$(cygpath -m "$USERPROFILE")"
+    repo_root="$(cygpath -m "$repo_root")"
+    # As in the Makefile: Python would otherwise write the system's code page.
+    export PYTHONUTF8=1
+    ;;
+esac
+
 # ── Claude config dirs and skill and rule templates (validated before any write)
-# CLAUDE_CONFIG_DIRS is colon-separated, so a dir name may contain spaces.
+# CLAUDE_CONFIG_DIRS is separated like PATH, so a dir name may contain spaces.
 # Unset or blank, the sync engine discovers the config dirs; the no-Python
 # fallback cannot, and uses ~/.claude.
 parse_claude_config_dirs() {
-  local rest="$1:" entry
+  local separator=":" rest entry
+  if [ "$windows" = true ]; then
+    # Windows paths hold a ":", so a list of them is separated by ";".
+    case "$1" in
+      *\;*|[A-Za-z]:*) separator=";" ;;
+    esac
+  fi
+  rest="$1$separator"
   claude_config_dirs=()
   while [ -n "$rest" ]; do
-    entry="${rest%%:*}"
-    rest="${rest#*:}"
+    entry="${rest%%"$separator"*}"
+    rest="${rest#*"$separator"}"
     [ -n "$entry" ] || continue
     case "$entry" in
-      *[[:space:]]/*|*[[:space:]]~*)
-        die "Claude config dir looks like a space-separated list; separate CLAUDE_CONFIG_DIRS entries with ':': $entry"
+      *[[:space:]]/*|*[[:space:]]~*|*[[:space:]][A-Za-z]:*)
+        die "Claude config dir looks like several paths; separate CLAUDE_CONFIG_DIRS entries with '$separator': $entry"
         ;;
     esac
     case "$entry" in
       "~") entry="$HOME" ;;
       "~/"*) entry="$HOME/${entry:2}" ;;
     esac
+    [ "$windows" = false ] || entry="$(cygpath -m "$entry")"
     case "$entry" in
-      /*) ;;
+      /*|[A-Za-z]:/*) ;;
       *) die "Claude config dir must be an absolute path or start with ~/: $entry" ;;
     esac
     claude_config_dirs+=("$entry")
@@ -179,6 +206,10 @@ valid_git_email() {
 # What this run could not install; any entry makes the run report failure.
 incomplete=()
 
+if ! [ "$repo_root" -ef "$HOME/workspace" ]; then
+  incomplete+=("The installed hooks, status line, and rules all point to $HOME/workspace, but this checkout is $repo_root. Clone or move it there.")
+fi
+
 # ── git pre-commit guard ─────────────────────────────────────────────────────
 hooks_path=".githooks"
 prev_hooks_path="$(git -C "$repo_root" config --local --get core.hooksPath || true)"
@@ -206,7 +237,6 @@ else
 fi
 
 # ── Agent managed config (Claude config dirs + Codex AGENTS/config) ──────────
-codex_home="${CODEX_HOME:-$HOME/.codex}"
 [ "$warn_deprecated_codex_flag" = false ] || warn "--write-codex is deprecated; managed agent sync now runs by default."
 python_bin="$(bash "$repo_root/scripts/find_python.sh" || true)"
 if [ -n "$python_bin" ]; then
@@ -231,14 +261,13 @@ if [ -n "$python_bin" ]; then
     --preferences-template "$repo_root/.agents/host-templates/codex-preferences.toml" \
     --status-script "$repo_root/scripts/workspace_status.py" \
     --claude-status-line-script "$repo_root/scripts/claude_status_line.py" \
-    --codex-home "$codex_home" \
     ${claude_args[@]+"${claude_args[@]}"}
 else
   incomplete+=("No Python 3.11+ was found, so the Claude SessionStart check and status line and all Codex configuration are not installed. Install it, or set WORKSPACE_META_PYTHON to its path.")
   warn "Python 3.11+ with tomllib is unavailable; skipped safe agent configuration synchronization"
   if [ "$claude_config_dirs_explicit" = false ]; then
     warn "config dir discovery needs Python; installing skills and rules into ~/.claude only."
-    warn "  Set CLAUDE_CONFIG_DIRS (colon-separated) to name every Claude config dir."
+    warn "  Set CLAUDE_CONFIG_DIRS (separated like PATH) to name every Claude config dir."
   fi
   for claude_config_dir in "${claude_config_dirs[@]}"; do
     for skill_template in ${skill_templates[@]+"${skill_templates[@]}"}; do

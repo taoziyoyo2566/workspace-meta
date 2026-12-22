@@ -10,6 +10,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,7 +85,8 @@ class WorkspaceStatusTests(unittest.TestCase):
         self.assertEqual(
             result.messages,
             [
-                "governance is behind origin/main; run: git -C ~/workspace pull",
+                "governance is behind origin/main; read what is new: git -C ~/workspace "
+                "log -p HEAD..origin/main; then update as ~/workspace/README.md describes",
                 "governance has uncommitted or unpushed changes; run: git -C ~/workspace status",
                 "host capability registry is missing or stale; run: make -C ~/workspace env-probe",
             ],
@@ -143,7 +145,7 @@ class WorkspaceStatusTests(unittest.TestCase):
     def test_missing_repository_and_registry_emit_one_json_contract(self) -> None:
         cache = self.root / "status.json"
         command = [
-            "python3",
+            sys.executable,
             str(ROOT / "scripts" / "workspace_status.py"),
             "--agent",
             "codex",
@@ -174,20 +176,16 @@ class WorkspaceStatusTests(unittest.TestCase):
         return STATUS.StatusConfig(**values)
 
     @staticmethod
-    def _statvfs(total_mb: int, free_mb: int, reserved_mb: int = 0, seen=None):
+    def _disk_usage(total_mb: int, free_mb: int, reserved_mb: int = 0, seen=None):
         mib = 1024 * 1024
 
-        def statvfs(path: str) -> SimpleNamespace:
+        def disk_usage(path: str) -> tuple[int, int, int]:
             if seen is not None:
                 seen.append(path)
-            return SimpleNamespace(
-                f_frsize=mib,
-                f_blocks=total_mb,
-                f_bfree=free_mb + reserved_mb,
-                f_bavail=free_mb,
-            )
+            used_mb = total_mb - free_mb - reserved_mb
+            return total_mb * mib, used_mb * mib, free_mb * mib
 
-        return statvfs
+        return disk_usage
 
     def test_full_temp_space_warns_operator_and_agent(self) -> None:
         # Blocks reserved for root count as neither used nor free, as in df.
@@ -195,7 +193,7 @@ class WorkspaceStatusTests(unittest.TestCase):
             self._temp_config(),
             runner=FakeRunner(self.config.workspace),
             now=1000,
-            statvfs=self._statvfs(total_mb=1969, free_mb=73, reserved_mb=27),
+            disk_usage=self._disk_usage(total_mb=1969, free_mb=73, reserved_mb=27),
         )
 
         self.assertEqual(len(result.messages), 1)
@@ -208,7 +206,7 @@ class WorkspaceStatusTests(unittest.TestCase):
             self._temp_config(),
             runner=FakeRunner(self.config.workspace),
             now=1000,
-            statvfs=self._statvfs(total_mb=1000, free_mb=255),
+            disk_usage=self._disk_usage(total_mb=1000, free_mb=255),
         )
 
         self.assertIn("(255 MiB free)", result.context[0])
@@ -218,11 +216,24 @@ class WorkspaceStatusTests(unittest.TestCase):
             self._temp_config(),
             runner=FakeRunner(self.config.workspace),
             now=1000,
-            statvfs=self._statvfs(total_mb=1942, free_mb=1500),
+            disk_usage=self._disk_usage(total_mb=1942, free_mb=1500),
         )
 
         self.assertEqual(result.messages, [])
         self.assertEqual(result.context, [])
+
+    def test_a_mostly_full_disk_with_ample_room_is_quiet(self) -> None:
+        # On macOS and Windows the temporary directory is on the system disk.
+        for free_mb, quiet in ((70 * 1024, True), (9 * 1024, False)):
+            with self.subTest(free_mb=free_mb):
+                result = STATUS.evaluate_status(
+                    self._temp_config(),
+                    runner=FakeRunner(self.config.workspace),
+                    now=1000,
+                    disk_usage=self._disk_usage(total_mb=500 * 1024, free_mb=free_mb),
+                )
+
+                self.assertEqual(result.messages == [], quiet, result.messages)
 
     def test_missing_scratch_is_measured_on_its_nearest_existing_parent(self) -> None:
         seen: list[str] = []
@@ -232,34 +243,47 @@ class WorkspaceStatusTests(unittest.TestCase):
             self._temp_config(temp_root=scratch),
             runner=FakeRunner(self.config.workspace),
             now=1000,
-            statvfs=self._statvfs(total_mb=1000, free_mb=900, seen=seen),
+            disk_usage=self._disk_usage(total_mb=1000, free_mb=900, seen=seen),
         )
 
         self.assertEqual(seen, [str(self.root)])
 
     def test_unmeasurable_temp_space_is_reported(self) -> None:
-        def failing_statvfs(path: str) -> SimpleNamespace:
+        def failing_disk_usage(path: str) -> tuple[int, int, int]:
             raise OSError(path)
 
         result = STATUS.evaluate_status(
             self._temp_config(),
             runner=FakeRunner(self.config.workspace),
             now=1000,
-            statvfs=failing_statvfs,
+            disk_usage=failing_disk_usage,
         )
 
         self.assertIn("could not be measured", result.context[0])
 
+    def test_a_time_limit_holds_while_a_child_keeps_the_output_open(self) -> None:
+        # As the helpers of a git fetch do when the network does not answer.
+        child = "import time; time.sleep(20)"
+        parent = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {child!r}])"
+        started = time.monotonic()
+
+        result = STATUS.run_command([sys.executable, "-c", parent], 2)
+
+        self.assertTrue(result.timed_out)
+        self.assertLess(time.monotonic() - started, 10)
+
     def _pipe(self, payload: bytes | None, close: bool = True):
         read_fd, write_fd = os.pipe()
+        stream = os.fdopen(read_fd, "r")
+        self.addCleanup(stream.close)
         if payload:
             os.write(write_fd, payload)
         if close:
             os.close(write_fd)
         else:
+            # Runs before stream.close, which on Windows waits for a thread that
+            # still reads from the pipe.
             self.addCleanup(os.close, write_fd)
-        stream = os.fdopen(read_fd, "r")
-        self.addCleanup(stream.close)
         return stream
 
     def test_hook_input_reads_json_from_a_pipe(self) -> None:
@@ -282,9 +306,10 @@ class WorkspaceStatusTests(unittest.TestCase):
         self.assertEqual(STATUS.read_hook_input(stream, timeout=0.2), {})
         self.assertLess(time.monotonic() - started, 2)
 
+    @unittest.skipIf(os.name == "nt", "a process without stdin needs preexec_fn")
     def test_closed_stdin_still_emits_the_json_contract(self) -> None:
         command = [
-            "python3",
+            sys.executable,
             str(ROOT / "scripts" / "workspace_status.py"),
             "--agent",
             "claude",
@@ -306,6 +331,50 @@ class WorkspaceStatusTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("repository status is unavailable", json.loads(completed.stdout)["systemMessage"])
 
+    def test_an_open_stdin_does_not_hold_up_or_break_the_exit(self) -> None:
+        # The reading thread is still blocked when the process ends.
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "workspace_status.py"),
+                "--agent",
+                "claude",
+                "--workspace",
+                str(self.root / "missing-workspace"),
+                "--cache-file",
+                str(self.root / "status.json"),
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+        )
+        try:
+            self.assertEqual(process.wait(timeout=20), 0)
+            self.assertEqual(process.stderr.read(), "")
+            self.assertIn("systemMessage", json.loads(process.stdout.read()))
+        finally:
+            process.kill()
+            process.communicate()
+
+    def test_windows_runs_the_registry_check_with_the_bash_of_git(self) -> None:
+        # A bare "bash" there is the launcher for WSL.
+        runner = mock.Mock(
+            return_value=STATUS.CommandResult(
+                0, "C:/Program Files/Git/mingw64/libexec/git-core\n"
+            )
+        )
+
+        self.assertEqual(
+            STATUS.git_bash(runner, 5), r"C:\Program Files\Git\bin\bash.exe"
+        )
+        runner.assert_called_once_with(["git", "--exec-path"], 5)
+
+        config = self._temp_config(temp_root=None, bash="elsewhere/bash.exe")
+        checks = FakeRunner(self.config.workspace)
+        STATUS.evaluate_status(config, runner=checks, now=1000)
+        self.assertEqual(checks.calls[-1][0], "elsewhere/bash.exe")
+
     def test_temp_root_prefers_hook_scratch_then_tmpdir(self) -> None:
         self.assertEqual(
             STATUS.choose_temp_root(
@@ -317,12 +386,17 @@ class WorkspaceStatusTests(unittest.TestCase):
         self.assertEqual(
             STATUS.choose_temp_root({}, {"TMPDIR": "/var/tmp"}), Path("/var/tmp")
         )
+        # Windows sets TEMP and no TMPDIR.
+        self.assertEqual(
+            STATUS.choose_temp_root({}, {"TEMP": "C:/Users/me/Temp"}),
+            Path("C:/Users/me/Temp"),
+        )
         self.assertEqual(STATUS.choose_temp_root({}, {}), Path("/tmp"))
 
     def test_temp_warning_reaches_agent_context_from_hook_input(self) -> None:
         scratch = self.root / "session" / "scratchpad"
         command = [
-            "python3",
+            sys.executable,
             str(ROOT / "scripts" / "workspace_status.py"),
             "--agent",
             "claude",
@@ -330,8 +404,8 @@ class WorkspaceStatusTests(unittest.TestCase):
             str(self.root / "missing-workspace"),
             "--cache-file",
             str(self.root / "status.json"),
-            "--temp-used-percent",
-            "0",
+            "--temp-min-free-mb",
+            str(10**9),
         ]
 
         completed = subprocess.run(
@@ -463,7 +537,10 @@ class ProjectReadinessTests(unittest.TestCase):
         real_projects.mkdir(parents=True)
         workspace = self.root / "linked-workspace"
         workspace.mkdir()
-        (workspace / "projects").symlink_to(real_projects, target_is_directory=True)
+        try:
+            (workspace / "projects").symlink_to(real_projects, target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"symlink unavailable: {exc}")
         app = real_projects / "app"
         (app / ".git").mkdir(parents=True)
         (app / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
@@ -779,7 +856,7 @@ class ProjectReadinessTests(unittest.TestCase):
         env = os.environ.copy()
         env.pop("CLAUDE_PROJECT_DIR", None)
         command = [
-            "python3",
+            sys.executable,
             str(ROOT / "scripts" / "workspace_status.py"),
             "--agent",
             "claude",

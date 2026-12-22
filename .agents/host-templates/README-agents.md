@@ -18,7 +18,7 @@ higher layer's content.
 | 5. Project-local | inside the project, ignored or excluded from Git | personal `CLAUDE.local.md` and `.claude/settings.local.json`; in a clone of a repository the operator does not own, `CLAUDE.local.md` is also the local carrier of that project's agent facts |
 
 The Claude config dirs that workspace-meta manages on a host are the
-`CLAUDE_CONFIG_DIRS` list, colon-separated. When it is unset, the sync engine
+`CLAUDE_CONFIG_DIRS` list, separated like `PATH`. When it is unset, the sync engine
 uses `~/.claude` plus every `~/.claude-*` directory that holds a `.claude.json`,
 skips names that look like copies or backups, and prints both lists before any
 write. The list is host-local input to `make sync`; it is never committed. In

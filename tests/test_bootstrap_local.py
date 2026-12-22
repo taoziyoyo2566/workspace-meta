@@ -25,15 +25,18 @@ RULE_NAMES = tuple(
     )
 )
 RULE_MARKER = "<!-- workspace-meta managed rule: make sync replaces this file -->"
+# The bash on PATH; by its bare name Windows starts the one of WSL.
+BASH = shutil.which("bash") or "bash"
 
 
 class BootstrapLocalTests(unittest.TestCase):
-    """Run scripts/bootstrap-local.sh in a copied repository with a temp HOME."""
+    """Run scripts/bootstrap-local.sh in a copy at ~/workspace of a temp HOME."""
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         base = Path(self.temp_dir.name)
-        self.repo = base / "repo"
+        self.home = base / "home"
+        self.repo = self.home / "workspace"
         shutil.copytree(ROOT / "scripts", self.repo / "scripts")
         shutil.copytree(
             ROOT / ".agents" / "host-templates",
@@ -46,8 +49,6 @@ class BootstrapLocalTests(unittest.TestCase):
             check=True,
             env=self.git_env(base),
         )
-        self.home = base / "home"
-        self.home.mkdir()
         self.codex_home = self.home / ".codex"
 
     def tearDown(self) -> None:
@@ -57,9 +58,12 @@ class BootstrapLocalTests(unittest.TestCase):
     def git_env(home: Path) -> dict[str, str]:
         env = os.environ.copy()
         env.pop("GIT_CONFIG_GLOBAL", None)
-        env["HOME"] = str(home)
+        env["HOME"] = env["USERPROFILE"] = str(home)
         env["XDG_CONFIG_HOME"] = str(home / ".config")
         env["GIT_CONFIG_NOSYSTEM"] = "1"
+        # Many Git Bash users set this for Docker; the shell then converts no
+        # path that it passes to Python or Git.
+        env["MSYS_NO_PATHCONV"] = "1"
         return env
 
     def env(self, claude_config_dirs: str | None = None) -> dict[str, str]:
@@ -76,7 +80,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
     def run_bootstrap(self, claude_config_dirs: str | None = None):
         return subprocess.run(
-            [str(self.repo / "scripts" / "bootstrap-local.sh")],
+            [BASH, str(self.repo / "scripts" / "bootstrap-local.sh")],
             cwd=self.repo,
             env=self.env(claude_config_dirs),
             capture_output=True,
@@ -100,8 +104,12 @@ class BootstrapLocalTests(unittest.TestCase):
         return {
             str(path.relative_to(self.home)): (path.read_bytes(), path.stat().st_mtime_ns)
             for path in sorted(self.home.rglob("*"))
-            if path.is_file()
+            if path.is_file() and self.repo not in path.parents
         }
+
+    def written(self) -> list[str]:
+        """What a run left in the home beside the checkout."""
+        return sorted(path.name for path in self.home.iterdir() if path != self.repo)
 
     def hooks_path(self) -> str:
         return subprocess.run(
@@ -174,7 +182,7 @@ class BootstrapLocalTests(unittest.TestCase):
         team = self.config_dir(".claude-work")
         spaced = self.home / ".claude-a b"
 
-        completed = self.run_bootstrap(f"{spaced}:~/.claude-x:")
+        completed = self.run_bootstrap(os.pathsep.join((str(spaced), "~/.claude-x", "")))
 
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn(
@@ -198,7 +206,7 @@ class BootstrapLocalTests(unittest.TestCase):
         (first / "settings.json").write_text('{"model": "host"}\n', encoding="utf-8")
         spaced = self.home / ".claude-a b"
 
-        completed = self.run_bootstrap(f"{first}::{spaced}")
+        completed = self.run_bootstrap(os.pathsep.join((str(first), "", str(spaced))))
 
         self.assert_outcome(completed, "missing")
         self.assertIn("skipped safe agent configuration synchronization", completed.stderr)
@@ -226,7 +234,7 @@ class BootstrapLocalTests(unittest.TestCase):
     def test_fallback_expands_a_leading_tilde(self) -> None:
         self.stub_python_away()
 
-        completed = self.run_bootstrap("~:~/.claude-x")
+        completed = self.run_bootstrap(os.pathsep.join(("~", "~/.claude-x")))
 
         self.assert_outcome(completed, "missing")
         self.assert_installed(self.home)
@@ -236,6 +244,8 @@ class BootstrapLocalTests(unittest.TestCase):
     def test_a_guard_that_cannot_run_makes_the_install_incomplete(self) -> None:
         hook = self.repo / ".githooks" / "pre-commit"
         for state in ("not executable", "missing"):
+            if state == "not executable" and os.name == "nt":
+                continue  # Windows has no such permission.
             with self.subTest(state=state):
                 if state == "missing":
                     hook.unlink()
@@ -246,12 +256,27 @@ class BootstrapLocalTests(unittest.TestCase):
 
                 self.assertEqual(completed.returncode, 1, completed.stderr)
                 self.assertIn("ERROR: Bootstrap incomplete", completed.stderr)
-                self.assertIn(str(hook), completed.stderr)
+                self.assertIn("/workspace/.githooks/pre-commit", completed.stderr)
                 self.assertNotIn("Python", completed.stderr)
                 self.assertNotIn("Bootstrap complete", completed.stdout)
                 # Everything else is still installed.
                 self.assertTrue((self.home / ".claude" / "settings.json").is_file())
                 self.assertTrue((self.codex_home / "config.toml").is_file())
+
+    def test_a_checkout_outside_the_home_workspace_is_incomplete(self) -> None:
+        # The installed hook looks only at ~/workspace, so elsewhere it would
+        # report at every session start that its script is unavailable.
+        elsewhere = self.home / "src" / "workspace-meta"
+        shutil.copytree(self.repo, elsewhere)
+        shutil.rmtree(self.repo)
+        self.repo = elsewhere
+
+        completed = self.run_bootstrap()
+
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        report = completed.stderr.partition("ERROR: Bootstrap incomplete")[2]
+        self.assertIn("workspace-meta. Clone or move it there.", report)
+        self.assertNotIn("Bootstrap complete", completed.stdout)
 
     def test_an_incomplete_install_names_every_reason(self) -> None:
         self.stub_python_away()
@@ -283,7 +308,7 @@ class BootstrapLocalTests(unittest.TestCase):
                 self.assertIn("needs Python 3.11+", completed.stderr)
                 self.assertIn(str(old_python), completed.stderr)
                 self.assertNotIn("Traceback", completed.stderr)
-                self.assertEqual(list(self.home.iterdir()), [old_python])
+                self.assertEqual(self.written(), ["old-python"])
 
     def test_relative_or_space_separated_dirs_are_refused_before_any_write(
         self,
@@ -293,17 +318,20 @@ class BootstrapLocalTests(unittest.TestCase):
                 self.stub_python_away()
             for value, message in (
                 ("relative/.claude", "must be an absolute path or start with ~/"),
-                (f"{self.home}/.claude:work", "must be an absolute path or start with ~/"),
+                (
+                    os.pathsep.join((f"{self.home}/.claude", "work")),
+                    "must be an absolute path or start with ~/",
+                ),
                 ("~other/.claude", "must be an absolute path or start with ~/"),
-                ("~/.claude ~/.claude-work", "looks like a space-separated list"),
-                (f"{self.home}/.claude {self.home}/.claude-x", "looks like a space-separated list"),
+                ("~/.claude ~/.claude-work", "looks like several paths"),
+                (f"{self.home}/.claude {self.home}/.claude-x", "looks like several paths"),
             ):
                 with self.subTest(python=python, value=value):
                     completed = self.run_bootstrap(value)
 
                     self.assertEqual(completed.returncode, 2)
                     self.assertIn(message, completed.stderr)
-                    self.assertEqual(list(self.home.iterdir()), [])
+                    self.assertEqual(self.written(), [])
                     self.assertEqual(self.hooks_path(), "")
                     for stray in ("relative", "work", "~other"):
                         self.assertFalse((self.repo / stray).exists())
@@ -318,7 +346,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
         self.assertEqual(completed.returncode, 2)
         self.assertIn("lowercase hyphenated name", completed.stderr)
-        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertEqual(self.written(), [])
         self.assertEqual(self.hooks_path(), "")
 
     def test_skill_templates_need_the_ownership_marker_before_any_write(
@@ -336,7 +364,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
                 self.assertEqual(completed.returncode, 2)
                 self.assertIn("ownership marker", completed.stderr)
-                self.assertEqual(list(self.home.iterdir()), [])
+                self.assertEqual(self.written(), [])
                 self.assertEqual(self.hooks_path(), "")
 
     def test_foreign_skill_is_kept_and_legacy_env_sync_converges(self) -> None:
@@ -384,10 +412,8 @@ class BootstrapLocalTests(unittest.TestCase):
                     )
                 else:
                     kept = re.compile(
-                        re.escape(
-                            "kept interview skill owned outside workspace-meta: "
-                            f"{foreign}"
-                        )
+                        r"kept interview skill owned outside workspace-meta: /.*"
+                        rf"/\.claude-{python}/skills/interview/SKILL\.md"
                     )
                 self.assertRegex(completed.stdout, kept)
                 before = self.snapshot()
@@ -420,10 +446,8 @@ class BootstrapLocalTests(unittest.TestCase):
                     )
                 else:
                     kept = re.compile(
-                        re.escape(
-                            "kept workspace-meta rule owned outside workspace-meta: "
-                            f"{foreign}"
-                        )
+                        r"kept workspace-meta rule owned outside workspace-meta: /.*"
+                        rf"/\.claude-{python}/rules/workspace-meta\.md"
                     )
                 self.assertRegex(completed.stdout, kept)
 
@@ -472,7 +496,7 @@ class BootstrapLocalTests(unittest.TestCase):
                     self.assertEqual(completed.returncode, 2)
                     self.assertIn("rule template", completed.stderr)
                     self.assertIn(message, completed.stderr)
-                    self.assertEqual(list(self.home.iterdir()), [])
+                    self.assertEqual(self.written(), [])
                     self.assertEqual(self.hooks_path(), "")
 
     def test_second_run_is_idempotent(self) -> None:

@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+if os.name == "nt":
+    raise unittest.SkipTest("a maintainer tool, supported on Linux and macOS only")
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("rule_eval", ROOT / "scripts/rule_eval.py")
@@ -120,10 +122,11 @@ class RuleEvalTests(unittest.TestCase):
             self.assertFalse((Path(tmp) / "rules/evals").exists())
 
     def test_output_on_tmpfs_is_refused(self) -> None:
-        mounts = "/dev/vda3 / ext4 rw 0 0\ntmpfs /tmp tmpfs rw 0 0\n"
-        self.assertEqual(EVAL.filesystem_type(Path("/tmp/x/y"), mounts), "tmpfs")
-        self.assertEqual(EVAL.filesystem_type(Path("/home/u/x"), mounts), "ext4")
-        self.assertEqual(EVAL.filesystem_type(Path("/tmpfoo"), mounts), "ext4")
+        # Made-up paths: on macOS /tmp is a link, which the function follows.
+        mounts = "/dev/vda3 / ext4 rw 0 0\ntmpfs /ram tmpfs rw 0 0\n"
+        self.assertEqual(EVAL.filesystem_type(Path("/ram/x/y"), mounts), "tmpfs")
+        self.assertEqual(EVAL.filesystem_type(Path("/disk/u/x"), mounts), "ext4")
+        self.assertEqual(EVAL.filesystem_type(Path("/ramfoo"), mounts), "ext4")
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(EVAL, "filesystem_type", return_value="tmpfs"), \
                 mock.patch.object(EVAL, "run_trial", side_effect=AssertionError("ran")), \

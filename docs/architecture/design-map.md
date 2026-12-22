@@ -877,8 +877,8 @@ group, the status line, the managed skills, and the managed user rule. Every
 target is rendered and parsed before the first write.
 
 - **Owner**: `scripts/sync_codex_config.py`, which also discovers the Claude
-  config dirs when the host-local, colon-separated `CLAUDE_CONFIG_DIRS` is
-  unset (skipping names that look like copies or backups); the `Makefile`
+  config dirs when the host-local `CLAUDE_CONFIG_DIRS`, separated like `PATH`,
+  is unset (skipping names that look like copies or backups); the `Makefile`
   targets `sync`, `agent-sync-check`, and `bootstrap`;
   `scripts/bootstrap-local.sh`. Ownership classes:
   [layer model](../../.agents/host-templates/README-agents.md#managed-and-host-local-surfaces).
@@ -889,7 +889,8 @@ target is rendered and parsed before the first write.
 - **Enforced by**: `tests/test_sync_codex_config.py` (render, migrate,
   preserve, refuse, idempotence, semantic drift, expected-change refusals, and
   fan-out across config dirs, isolated from the real config dirs);
-  `tests/test_bootstrap_local.py`
+  `tests/test_installed_commands.py` (both commands in every shell the agents
+  use); `tests/test_bootstrap_local.py`
   (discovery, explicit lists, the no-Python fallback, refusals before any
   write, idempotence).
 - **Project may add**: nothing; project settings belong to the project layer.

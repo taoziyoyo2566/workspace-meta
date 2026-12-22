@@ -54,8 +54,12 @@ governance.
 - When a change adds a file that the documentation gate routes or links, run
   `make verify-committed`, which runs `make test` on a temporary copy in which
   every file the whitelist admits is committed.
-- Run bootstrap twice against an isolated temporary HOME and confirm managed
-  file hashes are unchanged on the second run.
+- Run bootstrap twice against an isolated temporary HOME, whose `workspace` is
+  the checkout or a link to it, and confirm managed file hashes are unchanged
+  on the second run.
+- `.github/workflows/checks.yml` runs the tests and a real install on Linux,
+  macOS, and Windows after each push. Check its result: a local run says nothing
+  about the other two systems.
 - Treat a real Codex/Claude UI smoke test as manual host verification, not as a
   unit-test result.
 

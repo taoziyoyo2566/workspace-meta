@@ -163,9 +163,9 @@ class CodexConfigSyncTests(unittest.TestCase):
         # config dirs; replace both so no run can reach this host's config.
         env = os.environ.copy()
         env.pop("CLAUDE_CONFIG_DIR", None)
-        env["HOME"] = self.temp_dir.name
+        env["HOME"] = env["USERPROFILE"] = self.temp_dir.name
         env["CODEX_HOME"] = str(self.codex_home)
-        env["CLAUDE_CONFIG_DIRS"] = ":".join(
+        env["CLAUDE_CONFIG_DIRS"] = os.pathsep.join(
             str(path) for path in claude_config_dirs or (self.claude_dir,)
         )
         env["PYTHON"] = sys.executable
@@ -1034,7 +1034,7 @@ class CodexConfigSyncTests(unittest.TestCase):
         spaced = home / ".claude-a b"
         backup = home / ".claude-work.bak"
         env = self.isolated_env()
-        env["CLAUDE_CONFIG_DIRS"] = f"~/.claude-a b::{backup}:"
+        env["CLAUDE_CONFIG_DIRS"] = os.pathsep.join(("~/.claude-a b", "", str(backup), ""))
 
         completed = self.make_target("sync", "Y\n", env)
 
@@ -1060,7 +1060,7 @@ class CodexConfigSyncTests(unittest.TestCase):
         home = Path(self.temp_dir.name)
         for value in (
             "relative/.claude",
-            f"{home}/.claude:work",
+            os.pathsep.join((f"{home}/.claude", "work")),
             "~root/.claude",
             f"{home}/.claude {home}/.claude-work",
             "~/.claude ~/.claude-work",
@@ -1214,8 +1214,54 @@ class CodexConfigSyncTests(unittest.TestCase):
         details = details.split("\n\n  ", 1)[0]
         self.assertIn("~ command structure version changed", details)
         self.assertIn('Installed: "v0"', details)
-        self.assertIn('Repository: "v1"', details)
+        self.assertIn('Repository: "v2"', details)
         self.assertNotIn("unparsed command structure", details)
+
+    def test_a_host_with_v1_commands_reports_one_change_and_converges(self) -> None:
+        # What `make sync` installed before v2: a POSIX shell script that hashed
+        # the file with one Python and ran it with another.
+        def v1(script: str, run: str, marker: str) -> str:
+            return (
+                f'p="$HOME/workspace/scripts/{script}"; expected="{"0" * 64}"; '
+                f"actual=$({sys.executable} -c 'import hashlib,sys; "
+                'print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())\' '
+                '"$p" 2>/dev/null || printf unavailable); '
+                'if [ "$actual" != "$expected" ]; then printf changed; '
+                f'else {run}{sys.executable} "$p"; fi; : {marker}'
+            )
+
+        hook = v1("workspace_status.py", "", "workspace-meta-managed-status-v1")
+        status_line = v1(
+            "claude_status_line.py",
+            "exec ",
+            "workspace-meta-managed-claude-status-line-v1",
+        )
+        self.install_current_managed_state()
+        config = self.codex_home / "config.toml"
+        installed = tomllib.loads(config.read_text())["hooks"]["SessionStart"][0]
+        config.write_text(
+            config.read_text().replace(installed["hooks"][0]["command"], hook)
+        )
+        settings = self.claude_dir / "settings.json"
+        parsed = json.loads(settings.read_text())
+        parsed["hooks"]["SessionStart"][0]["hooks"][0]["command"] = hook
+        parsed["statusLine"]["command"] = status_line
+        settings.write_text(json.dumps(parsed, indent=2) + "\n")
+
+        report = self.sync_cli("--check").stdout
+        applied = self.sync_cli()
+
+        for label in ("Codex SessionStart hook", *self.claude_labels()):
+            with self.subTest(label=label):
+                details = report.split(f"  {label}:", 1)[1].split("Effect:", 1)[0]
+                self.assertEqual(details.count("Installed:"), 1, details)
+                self.assertIn("~ command structure version changed", details)
+                self.assertIn('Installed: "v1"', details)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertNotRegex(config.read_text() + settings.read_text(), r"-v1\b")
+        parsed = json.loads(settings.read_text())
+        self.assertEqual(len(parsed["hooks"]["SessionStart"]), 1)
+        self.assertEqual(self.sync_cli("--check").returncode, 0)
 
     def test_unparsed_command_change_uses_structure_hash_fallback(self) -> None:
         self.install_current_managed_state()
@@ -3311,28 +3357,6 @@ class CodexConfigSyncTests(unittest.TestCase):
 
         self.assertEqual(config.read_text(), original)
 
-    def test_managed_loader_emits_json_when_script_hash_mismatches(self) -> None:
-        config = self.codex_home / "config.toml"
-        SYNC.sync_hooks(self.hooks_template, config, self.status_script)
-        parsed = tomllib.loads(config.read_text())
-        handlers = parsed["hooks"]["SessionStart"][0]["hooks"]
-        env = os.environ.copy()
-        env["HOME"] = str(Path(self.temp_dir.name) / "missing-home")
-
-        self.assertEqual(len(handlers), 1)
-        for handler in handlers:
-            completed = subprocess.run(
-                ["/bin/sh", "-c", handler["command"]],
-                check=False,
-                capture_output=True,
-                env=env,
-                text=True,
-            )
-            self.assertEqual(completed.returncode, 0, completed.stderr)
-            message = json.loads(completed.stdout)
-            self.assertIsInstance(message.get("systemMessage"), str)
-            self.assertTrue(message["systemMessage"])
-
     def test_claude_migration_preserves_unmanaged_settings(self) -> None:
         settings = self.codex_home.parent / ".claude" / "settings.json"
         settings.parent.mkdir(parents=True)
@@ -3510,40 +3534,6 @@ class CodexConfigSyncTests(unittest.TestCase):
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
         self.assertIn("Result: everything is already current.", second.stdout)
 
-    def test_claude_status_line_loader_preserves_stdin_and_runs_renderer(self) -> None:
-        home = Path(self.temp_dir.name) / "home"
-        installed_script = home / "workspace" / "scripts" / "claude_status_line.py"
-        installed_script.parent.mkdir(parents=True)
-        installed_script.write_bytes(self.claude_status_line_script.read_bytes())
-        settings = home / ".claude" / "settings.json"
-
-        SYNC.sync_claude_settings(
-            settings,
-            self.status_script,
-            sys.executable,
-            self.claude_status_line_script,
-        )
-        command = json.loads(settings.read_text())["statusLine"]["command"]
-        payload = {
-            "workspace": {"current_dir": str(home / "workspace")},
-            "model": {"display_name": "Sonnet"},
-            "context_window": {"used_percentage": 25},
-        }
-        env = os.environ.copy()
-        env["HOME"] = str(home)
-        env["NO_COLOR"] = "1"
-        completed = subprocess.run(
-            ["/bin/sh", "-c", command],
-            input=json.dumps(payload),
-            capture_output=True,
-            check=False,
-            env=env,
-            text=True,
-        )
-
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(completed.stdout, "~/workspace  Sonnet  ctx:25%")
-
     def test_agents_pin_the_same_status_evaluator(self) -> None:
         config = self.codex_home / "config.toml"
         settings = self.codex_home.parent / ".claude" / "settings.json"
@@ -3561,7 +3551,8 @@ class CodexConfigSyncTests(unittest.TestCase):
         self.assertIn(digest, codex_command)
         self.assertIn(digest, claude_command)
         self.assertEqual(
-            codex_command.replace("--agent codex", "--agent claude"), claude_command
+            codex_command.replace("'--agent','codex'", "'--agent','claude'"),
+            claude_command,
         )
         status_line = json.loads(settings.read_text())["statusLine"]
         status_digest = hashlib.sha256(
@@ -3573,7 +3564,9 @@ class CodexConfigSyncTests(unittest.TestCase):
     def test_embeds_resolved_python_in_generated_command(self) -> None:
         config = self.codex_home / "config.toml"
         settings = self.codex_home.parent / ".claude" / "settings.json"
-        custom_python = "/opt/homebrew/bin/python3"
+        custom_python = (
+            r"C:\Python313\python.exe" if os.name == "nt" else "/opt/homebrew/bin/python3"
+        )
 
         SYNC.sync_hooks(self.hooks_template, config, self.status_script, custom_python)
         SYNC.sync_claude_settings(settings, self.status_script, custom_python)
@@ -3584,13 +3577,36 @@ class CodexConfigSyncTests(unittest.TestCase):
         claude_command = json.loads(settings.read_text())["hooks"]["SessionStart"][0][
             "hooks"
         ][0]["command"]
-        self.assertIn(f"{custom_python} -c", codex_command)
-        self.assertIn(f'{custom_python} "$p"', codex_command)
-        self.assertIn(custom_python, claude_command)
         status_line_command = json.loads(settings.read_text())["statusLine"]["command"]
-        self.assertIn(f"{custom_python} -c", status_line_command)
-        self.assertIn(f'exec {custom_python} "$p"', status_line_command)
+        for agent, command in (
+            ("codex", codex_command),
+            ("claude", claude_command),
+            ("claude", status_line_command),
+        ):
+            interpreter = SYNC.interpreter_word(custom_python, agent)
+            self.assertTrue(command.startswith(f"{interpreter} -I "), command)
 
+    def test_a_linked_config_file_stays_a_link(self) -> None:
+        # Dotfiles repositories link these files into place.
+        dotfiles = Path(self.temp_dir.name) / "dotfiles"
+        dotfiles.mkdir()
+        target = dotfiles / "settings.json"
+        target.write_text('{"model": "mine"}\n', encoding="utf-8")
+        link = self.codex_home.parent / ".claude" / "settings.json"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"symlink unavailable: {exc}")
+
+        SYNC.sync_claude_settings(link, self.status_script)
+
+        self.assertTrue(link.is_symlink())
+        settings = json.loads(target.read_text(encoding="utf-8"))
+        self.assertEqual(settings["model"], "mine")
+        self.assertIn("SessionStart", settings["hooks"])
+
+    @unittest.skipIf(os.name == "nt", "a path with spaces has another form there")
     def test_quotes_python_path_in_generated_command(self) -> None:
         config = self.codex_home / "config.toml"
         python_with_spaces = "/tmp/Python Builds/python3"
@@ -3602,9 +3618,9 @@ class CodexConfigSyncTests(unittest.TestCase):
         command = tomllib.loads(config.read_text())["hooks"]["SessionStart"][0][
             "hooks"
         ][0]["command"]
-        self.assertIn("'/tmp/Python Builds/python3' -c", command)
-        self.assertIn("else '/tmp/Python Builds/python3' \"$p\"", command)
+        self.assertTrue(command.startswith("'/tmp/Python Builds/python3' -I "), command)
 
+    @unittest.skipIf(os.name == "nt", "Windows prints the program, not its PATH entry")
     def test_python_discovery_resolves_a_path_command(self) -> None:
         bin_dir = Path(self.temp_dir.name) / "bin"
         bin_dir.mkdir()

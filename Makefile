@@ -1,12 +1,22 @@
 .PHONY: require-python bootstrap sync agent-sync-check docs-check env-probe env-probe-check test verify-committed rule-eval
 
-# Python 3.11+ (tomllib) is required to run the sync script and tests. Discover one
-# at parse time so a macOS system python3 (often 3.9 without tomllib) can't shadow a
-# newer Homebrew python that sits later on PATH.
-PYTHON ?= $(shell ./scripts/find_python.sh 2>/dev/null || printf python3)
+# On Windows, run every recipe in the bash of Git, also when make starts from
+# PowerShell or cmd, and let Python read and write UTF-8 there. A recipe without
+# shell syntax is started by make itself, which finds the bash of WSL first; the
+# leading exec sends it through SHELL.
+ifeq ($(OS),Windows_NT)
+SHELL := $(shell git --exec-path)/../../../bin/bash.exe
+export PYTHONUTF8 := 1
+endif
 
-# CLAUDE_CONFIG_DIRS: host-local, colon-separated (PATH-style) list of the
-# Claude config dirs that receive the managed surfaces; names with spaces work.
+# Python 3.11+ (tomllib) is required to run the sync script and tests. Each recipe
+# discovers one, so a macOS system python3 (often 3.9 without tomllib) can't shadow
+# a newer Homebrew python that sits later on PATH. The shell runs the discovery:
+# make on Windows garbles a path that holds a non-English user name.
+PYTHON ?= $$(./scripts/find_python.sh || printf python3)
+
+# CLAUDE_CONFIG_DIRS: host-local list, separated like PATH, of the Claude
+# config dirs that receive the managed surfaces; names with spaces work.
 # It is passed only when set. Unset, scripts/sync_codex_config.py discovers
 # ~/.claude plus every ~/.claude-* dir holding a .claude.json and prints the
 # list before any write. A copy of a relocated dir holds a .claude.json too, so
@@ -26,7 +36,6 @@ AGENT_SYNC_COMMAND = "$(PYTHON)" scripts/sync_codex_config.py \
 	--preferences-template .agents/host-templates/codex-preferences.toml \
 	--status-script scripts/workspace_status.py \
 	--claude-status-line-script scripts/claude_status_line.py \
-	--codex-home "$${CODEX_HOME:-$$HOME/.codex}" \
 	$(foreach template,$(CLAUDE_SKILL_TEMPLATES),--claude-skill-template "$(template)") \
 	$(foreach template,$(CLAUDE_RULE_TEMPLATES),--claude-rule-template "$(template)") \
 	$(CLAUDE_CONFIG_DIRS_ARG)
@@ -42,7 +51,7 @@ require-python:
 # make exports a CLAUDE_CONFIG_DIRS set on its command line or in the
 # environment, so the bootstrap reads the same list or discovers the same dirs.
 bootstrap:
-	./scripts/bootstrap-local.sh
+	exec bash scripts/bootstrap-local.sh
 
 sync: require-python ## Inspect, confirm, and synchronize workspace-meta-managed host configuration (SYNC_EXPECT='label;label' applies without a prompt only when no other area drifts)
 	@$(AGENT_SYNC_COMMAND) $(if $(strip $(value SYNC_EXPECT)),--expect '$(subst ','\'',$(value SYNC_EXPECT))',--interactive)
@@ -51,10 +60,10 @@ agent-sync-check: require-python ## Report host Claude/Codex managed-config drif
 	@$(AGENT_SYNC_COMMAND) --check
 
 env-probe: ## Probe this host's capabilities into .agents/env/<host>.yml (rule: .agents/rules/environment-truth.md)
-	@bash scripts/env_probe.sh
+	@exec bash scripts/env_probe.sh
 
 env-probe-check: ## Fail if this host's capability registry is missing or stale (TTL 7d; override ENV_PROBE_TTL_DAYS=N)
-	@bash scripts/env_probe.sh --check
+	@exec bash scripts/env_probe.sh --check
 
 docs-check: ## Validate workspace-meta documentation structure and routes
 	@"$(PYTHON)" scripts/check_documentation.py

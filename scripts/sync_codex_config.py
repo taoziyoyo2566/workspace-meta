@@ -9,7 +9,7 @@ from collections import Counter, namedtuple
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shlex
 import stat
@@ -23,14 +23,22 @@ AGENTS_END = "<!-- END workspace-meta managed Codex guidance -->"
 HOOKS_BEGIN = "# BEGIN workspace-meta managed Codex hooks"
 HOOKS_END = "# END workspace-meta managed Codex hooks"
 COMMAND_PLACEHOLDER = "__WORKSPACE_META_STATUS_COMMAND__"
-MANAGED_HOOK_MARKER = "workspace-meta-managed-status-v1"
-MANAGED_CLAUDE_STATUS_LINE_MARKER = "workspace-meta-managed-claude-status-line-v1"
+MANAGED_HOOK_MARKER = "workspace-meta-managed-status-v2"
+MANAGED_CLAUDE_STATUS_LINE_MARKER = "workspace-meta-managed-claude-status-line-v2"
 MANAGED_HOOK_MARKER_PATTERN = re.compile(
     r"workspace-meta-managed-status-v\d+(?=$|[^A-Za-z0-9_-])"
 )
 MANAGED_CLAUDE_STATUS_LINE_MARKER_PATTERN = re.compile(
     r"workspace-meta-managed-claude-status-line-v\d+(?=$|[^A-Za-z0-9_-])"
 )
+# The path separator in an installed command on Windows, where no form of a path
+# suits every shell: Git Bash drops a backslash, and cmd reads "/" as an option.
+# Claude Code runs its commands in Git Bash or PowerShell, Codex in PowerShell
+# or cmd.
+WINDOWS_SEPARATORS = {"claude": "/", "codex": "\\"}
+# A Windows path that, apart from its separators, each of these shells reads as
+# one unquoted word.
+WINDOWS_PATH_WORD = re.compile(r"(?:[A-Za-z]:\\)?[\w.~+-]+(?:\\[\w.~+-]+)*")
 LEGACY_AGENTS_SHA256 = "d0894e6420d4d168e08984172b2f3a22b2edc375fb6ea9f2404274c38771bbc2"
 LEGACY_HOOK_MARKERS = (
     "workspace-meta: governance rule layer",
@@ -118,9 +126,22 @@ CONFIG_DIR_NAME_SEPARATORS = re.compile(r"[-_.]")
 CONFIG_DIR_DATE_SUFFIX = re.compile(
     r"(?<!\d)(?:19|20)\d{2}([-_.]?)(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])$"
 )
-# A space before "/" or "~" means two paths were joined, not a dir name.
-SPACE_SEPARATED_LIST = re.compile(r"\s[/~]")
+# A space before "/", "~", or a drive means two paths were joined, not a name;
+# on Windows so does a ":" that ends no drive letter.
+JOINED_PATHS = re.compile(
+    r"\s(?:[/~]|[A-Za-z]:[/\\])" + (r"|(?<!^[A-Za-z]):" if os.name == "nt" else "")
+)
 MISSING = object()
+# What a generated command is compared by. Another structure version writes
+# these fields in another form, so then only the version is reported.
+COMMAND_FIELDS = (
+    "script path",
+    "expected script SHA-256",
+    "command target",
+    "command interpreter",
+    "hash-mismatch recovery command",
+)
+COMMAND_VERSION_FIELD = "command structure version"
 
 
 def read_text(path: Path) -> str:
@@ -131,6 +152,10 @@ def read_text(path: Path) -> str:
 
 
 def atomic_write(path: Path, content: str) -> None:
+    if path.is_symlink():
+        # Keep the link, for example into a dotfiles repository, and write the
+        # file it names.
+        path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     existing_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
@@ -181,37 +206,95 @@ def render_agents(template_path: Path, destination: Path) -> tuple[str, str]:
     )
 
 
-def build_status_command(agent: str, status_script: Path, python_bin: str = "python3") -> str:
-    digest = hashlib.sha256(status_script.read_bytes()).hexdigest()
-    python_command = shlex.quote(python_bin)
+def windows_short_path(path: str) -> str:
+    """The 8.3 name of an existing path, or the path itself without one."""
+
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetShortPathNameW(path, buffer, len(buffer))
+    return buffer.value if 0 < length < len(buffer) else path
+
+
+def interpreter_word(
+    python_bin: str, agent: str, windows: bool = os.name == "nt"
+) -> str:
+    """The interpreter as the one word that starts a command ``agent`` runs.
+
+    On Windows the word stays unquoted, because PowerShell prints a quoted path
+    instead of running it; a path with a space is written by its short name.
+    """
+
+    if not windows:
+        return shlex.quote(python_bin)
+    path = str(PureWindowsPath(python_bin))
+    if not WINDOWS_PATH_WORD.fullmatch(path):
+        path = windows_short_path(path)
+    if not WINDOWS_PATH_WORD.fullmatch(path):
+        raise SyncError(
+            f"the Python path {python_bin!r} cannot be written for every Windows "
+            "shell and has no short name; install Python under a path without "
+            "spaces, or set WORKSPACE_META_PYTHON to such an interpreter"
+        )
+    return path.replace("\\", WINDOWS_SEPARATORS[agent])
+
+
+def build_pinned_command(
+    agent: str,
+    script: Path,
+    installed_name: str,
+    python_bin: str,
+    arguments: tuple[str, ...],
+    on_mismatch: str,
+    marker: str,
+) -> str:
+    """One command line that runs ``script`` only while its bytes are unchanged.
+
+    Every shell reads the program alike: it holds no character that one of them
+    expands or unquotes inside double quotes. Python reads the script once and
+    runs the bytes it hashed; ``-I`` keeps it from importing a module out of the
+    session's project, where the command starts.
+    """
+
+    digest = hashlib.sha256(script.read_bytes()).hexdigest()
+    argv = ",".join(("p", *(f"'{argument}'" for argument in arguments)))
     return (
-        'p="$HOME/workspace/scripts/workspace_status.py"; '
-        f'expected="{digest}"; '
-        f"actual=$({python_command} -c 'import hashlib,sys; "
-        'print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())\' '
-        '"$p" 2>/dev/null || printf unavailable); '
-        'if [ "$actual" != "$expected" ]; then '
-        "printf '{\"systemMessage\":\"workspace-meta status evaluator changed or "
-        "is unavailable. Run: make -C ~/workspace sync\"}\\n'; "
-        f'else {python_command} "$p" --agent {agent}; fi; : {MANAGED_HOOK_MARKER}'
+        f"{interpreter_word(python_bin, agent)} -I -X utf8 "
+        '-c "import hashlib,json,os,sys; '
+        f"p=os.path.expanduser('~/workspace/scripts/{installed_name}'); "
+        f"expected='{digest}'; "
+        "s=open(p,'rb').read() if os.access(p,os.R_OK) else b''; "
+        f"sys.argv=[{argv}]; "
+        "exec(compile(s,p,'exec')) if hashlib.sha256(s).hexdigest()==expected "
+        f'else print({on_mismatch})" {marker}'
+    )
+
+
+def build_status_command(agent: str, status_script: Path, python_bin: str = "python3") -> str:
+    return build_pinned_command(
+        agent,
+        status_script,
+        "workspace_status.py",
+        python_bin,
+        ("--agent", agent),
+        "json.dumps({'systemMessage':'workspace-meta status evaluator changed or "
+        "is unavailable. Run: make -C ~/workspace sync'})",
+        MANAGED_HOOK_MARKER,
     )
 
 
 def build_claude_status_line_command(
     status_line_script: Path, python_bin: str = "python3"
 ) -> str:
-    digest = hashlib.sha256(status_line_script.read_bytes()).hexdigest()
-    python_command = shlex.quote(python_bin)
-    return (
-        'p="$HOME/workspace/scripts/claude_status_line.py"; '
-        f'expected="{digest}"; '
-        f"actual=$({python_command} -c 'import hashlib,sys; "
-        'print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())\' '
-        '"$p" 2>/dev/null || printf unavailable); '
-        'if [ "$actual" != "$expected" ]; then '
-        "printf '%s' 'workspace-meta status line changed or is unavailable; "
-        "run: make -C ~/workspace sync'; "
-        f'else exec {python_command} "$p"; fi; : {MANAGED_CLAUDE_STATUS_LINE_MARKER}'
+    return build_pinned_command(
+        "claude",
+        status_line_script,
+        "claude_status_line.py",
+        python_bin,
+        (),
+        "'workspace-meta status line changed or is unavailable; "
+        "run: make -C ~/workspace sync',end=''",
+        MANAGED_CLAUDE_STATUS_LINE_MARKER,
     )
 
 
@@ -1090,110 +1173,59 @@ def _marked_value(content: str, begin: str, end: str) -> str:
     return _sha256_value(content[start:finish].strip())
 
 
-def _decode_shell_word(value: str) -> object:
-    try:
-        words = shlex.split(value)
-    except ValueError:
-        return MISSING
-    return words[0] if len(words) == 1 else MISSING
-
-
 def _command_semantics(command: object, agent: str | None) -> dict[str, object]:
     if not isinstance(command, str):
         return {
-            "script path": MISSING,
-            "expected script SHA-256": MISSING,
-            "command target": MISSING,
-            "command interpreter": MISSING,
-            "hash verifier interpreter": MISSING,
-            "hash-mismatch recovery command": MISSING,
-            "command structure version": MISSING,
+            **dict.fromkeys(COMMAND_FIELDS, MISSING),
+            COMMAND_VERSION_FIELD: MISSING,
             "_command": command,
             "_command_shape": command,
         }
 
-    path_match = re.search(r'(?:^|; )p=(?P<value>[^;]+); expected=', command)
-    script_path = (
-        _decode_shell_word(path_match.group("value")) if path_match else MISSING
-    )
-    pin_match = re.search(r'(?:^|; )expected="(?P<value>[^"]+)";', command)
-    script_pin = pin_match.group("value") if pin_match else MISSING
-    interpreter_match = re.search(
-        r"actual=\$\((?P<value>.+?) -c 'import hashlib,sys;", command
-    )
-    verifier_interpreter = (
-        _decode_shell_word(interpreter_match.group("value"))
-        if interpreter_match
-        else MISSING
-    )
-    if agent is None:
-        target_match = re.search(
-            r'else exec (?P<interpreter>.+?) "\$p"; fi;', command
-        )
-        command_agent = None
-    else:
-        target_match = re.search(
-            r'else (?P<interpreter>.+?) "\$p" --agent '
-            r'(?P<agent>[^; ]+); fi;',
-            command,
-        )
-        command_agent = target_match.group("agent") if target_match else None
-    command_interpreter = (
-        _decode_shell_word(target_match.group("interpreter"))
-        if target_match
-        else MISSING
-    )
-    if script_path is MISSING:
-        command_target = MISSING
-    elif agent is None:
+    def parsed(pattern: str) -> object:
+        match = re.search(pattern, command)
+        return match.group("value") if match else MISSING
+
+    interpreter = parsed(r"^(?P<value>.+?) -I -X utf8 -c ")
+    script_path = parsed(r"p=os\.path\.expanduser\('(?P<value>[^']+)'\);")
+    script_pin = parsed(r"expected='(?P<value>[^']+)';")
+    command_agent = parsed(r"sys\.argv=\[p,'--agent','(?P<value>[^']+)'\];")
+    recovery_command = parsed(r"(?P<value>make -C ~/workspace [A-Za-z0-9_-]+)")
+    if agent is None or script_path is MISSING:
         command_target = script_path
-    elif command_agent is None:
+    elif command_agent is MISSING:
         command_target = MISSING
     else:
         command_target = f"{script_path} --agent {command_agent}"
-
-    recovery_match = re.search(
-        r"make -C ~/workspace (?P<value>[A-Za-z0-9_-]+)", command
-    )
-    recovery_command = (
-        f"make -C ~/workspace {recovery_match.group('value')}"
-        if recovery_match
-        else MISSING
-    )
     marker_pattern = (
         MANAGED_CLAUDE_STATUS_LINE_MARKER_PATTERN
         if agent is None
         else MANAGED_HOOK_MARKER_PATTERN
     )
-    version_match = marker_pattern.search(command)
-    command_version = (
-        version_match.group(0).rsplit("-", 1)[1]
-        if version_match
-        else MISSING
-    )
+    marker_match = marker_pattern.search(command)
+    marker = marker_match.group(0) if marker_match else MISSING
 
     shape = command
-    normalized_values = (
+    for placeholder, value in (
         ("script-path", script_path),
-        ("script-pin", pin_match.group("value") if pin_match else MISSING),
-        ("command-interpreter", command_interpreter),
-        ("verifier-interpreter", verifier_interpreter),
-        ("agent", command_agent if command_agent is not None else MISSING),
+        ("script-pin", script_pin),
+        ("command-interpreter", interpreter),
+        ("agent", command_agent),
         ("recovery-command", recovery_command),
-        ("command-version", version_match.group(0) if version_match else MISSING),
-    )
-    for placeholder, value in normalized_values:
-        if value is not MISSING and isinstance(value, str):
+        ("command-version", marker),
+    ):
+        if isinstance(value, str):
             shape = shape.replace(value, f"<{placeholder}>")
 
     return {
         "script path": script_path,
         "expected script SHA-256": script_pin,
         "command target": command_target,
-        "command interpreter": command_interpreter,
-        "hash verifier interpreter": verifier_interpreter,
+        "command interpreter": interpreter,
         "hash-mismatch recovery command": recovery_command,
-        "command structure version": command_version,
+        COMMAND_VERSION_FIELD: (
+            marker.rsplit("-", 1)[1] if isinstance(marker, str) else MISSING
+        ),
         "_command": command,
         "_command_shape": shape,
     }
@@ -1296,8 +1328,15 @@ def _semantic_component_drift(
     current_values = {} if current is MISSING else current
     if not isinstance(current_values, dict):
         raise SyncError(f"{name} managed component could not be inspected")
+    current_version = current_values.get(COMMAND_VERSION_FIELD, MISSING)
+    other_version = (
+        current_version is not MISSING
+        and current_version != expected.get(COMMAND_VERSION_FIELD, MISSING)
+    )
     for field_name, expected_value in expected.items():
         if field_name.startswith("_"):
+            continue
+        if other_version and field_name in COMMAND_FIELDS:
             continue
         current_value = current_values.get(field_name, MISSING)
         if current_value == expected_value:
@@ -1316,7 +1355,11 @@ def _semantic_component_drift(
 
     current_shape = current_values.get("_command_shape", MISSING)
     expected_shape = expected.get("_command_shape", MISSING)
-    if current is not MISSING and current_shape != expected_shape:
+    if (
+        current is not MISSING
+        and not other_version
+        and current_shape != expected_shape
+    ):
         current_command = current_values.get("_command", MISSING)
         expected_command = expected.get("_command", MISSING)
         fields.append(
@@ -1359,11 +1402,11 @@ def display_path(path: Path) -> str:
 
 
 def split_claude_config_dirs(value: str | None) -> list[Path]:
-    """Split a PATH-style, colon-separated config dir list; empty entries drop."""
+    """Split a config dir list separated like PATH; empty entries drop."""
 
     if not value or not value.strip():
         return []
-    return [Path(entry) for entry in value.split(":") if entry]
+    return [Path(entry) for entry in value.split(os.pathsep) if entry]
 
 
 def copy_name_reason(name: str) -> str | None:
@@ -1417,14 +1460,15 @@ def resolve_claude_config_dirs(paths: list[Path]) -> tuple[Path, ...]:
 
     resolved: dict[Path, Path] = {}
     for path in paths:
-        if SPACE_SEPARATED_LIST.search(str(path)):
-            raise SyncError(
-                "Claude config dir looks like a space-separated list; "
-                f"separate CLAUDE_CONFIG_DIRS entries with ':': {str(path)!r}"
-            )
         text = str(path)
+        if JOINED_PATHS.search(text):
+            raise SyncError(
+                "Claude config dir looks like several paths; separate "
+                f"CLAUDE_CONFIG_DIRS entries with {os.pathsep!r}: {text!r}"
+            )
         # Only ~ and ~/ expand, as in the bootstrap's no-Python fallback.
-        tilde_user = text.startswith("~") and text != "~" and not text.startswith("~/")
+        first = path.parts[0] if path.parts else ""
+        tilde_user = first.startswith("~") and first != "~"
         try:
             expanded = path if tilde_user else path.expanduser()
         except RuntimeError as exc:
@@ -1432,7 +1476,7 @@ def resolve_claude_config_dirs(paths: list[Path]) -> tuple[Path, ...]:
         if not expanded.is_absolute():
             raise SyncError(
                 "Claude config dir must be an absolute path or start with ~/: "
-                f"{str(path)!r}"
+                f"{text!r}"
             )
         absolute = Path(os.path.normpath(expanded))
         resolved.setdefault(absolute.resolve(), absolute)
@@ -2029,7 +2073,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--preferences-template", required=True, type=Path)
     parser.add_argument("--status-script", required=True, type=Path)
     parser.add_argument("--claude-status-line-script", required=True, type=Path)
-    parser.add_argument("--codex-home", required=True, type=Path)
+    parser.add_argument(
+        "--codex-home",
+        type=Path,
+        default=Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"),
+        help="Codex config dir (default: CODEX_HOME, else ~/.codex)",
+    )
     parser.add_argument(
         "--claude-config-dir",
         dest="claude_config_dirs",
@@ -2044,9 +2093,9 @@ def parse_args() -> argparse.Namespace:
         dest="claude_config_dir_list",
         metavar="LIST",
         help=(
-            "colon-separated Claude config dirs (CLAUDE_CONFIG_DIRS); without "
-            "any dir, ~/.claude and each ~/.claude-* dir holding a .claude.json "
-            "are discovered, skipping copy or backup names"
+            "Claude config dirs separated like PATH (CLAUDE_CONFIG_DIRS), by ':' "
+            "or on Windows by ';'; without any dir, ~/.claude and each ~/.claude-* "
+            "dir holding a .claude.json are discovered, skipping copy or backup names"
         ),
     )
     parser.add_argument(

@@ -14,7 +14,7 @@ recall).
 
 ## When to run
 
-- First session on a machine (no `~/workspace/.agents/env/<hostname -s>.yml` yet)
+- First session on a machine (no `~/workspace/.agents/env/<host>.yml` yet)
 - `make -C ~/workspace env-probe-check` (or the SessionStart hook) reports missing/stale
 - Any mid-session capability surprise: `command not found`, docker daemon
   unreachable, auth failure on a capability the registry lists as available

@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if os.name == "nt":
+    raise unittest.SkipTest("a maintainer tool, supported on Linux and macOS only")
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "verify_committed_copy.sh"

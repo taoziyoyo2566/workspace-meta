@@ -63,6 +63,19 @@ class ClaudeStatusLineTests(unittest.TestCase):
             rendered,
         )
 
+    def test_home_is_shortened_with_either_separator(self) -> None:
+        for path, home, expected in (
+            ("/home/me", "/home/me", "~"),
+            ("/home/me/src", "/home/me/", "~/src"),
+            ("/home/meadow", "/home/me", "/home/meadow"),
+            (r"C:\Users\me", r"C:\Users\me", "~"),
+            (r"C:\Users\me\src", r"C:\Users\me", r"~\src"),
+            (r"C:\Users\meadow", r"C:\Users\me", r"C:\Users\meadow"),
+            ("/srv", "", "/srv"),
+        ):
+            with self.subTest(path=path, home=home):
+                self.assertEqual(STATUS.shorten_home(path, home), expected)
+
     def test_effort_and_fast_mode_follow_the_model(self) -> None:
         payload = self.payload()
         payload["effort"] = {"level": "xhigh"}
@@ -306,7 +319,7 @@ class ClaudeStatusLineTests(unittest.TestCase):
                 "context_window": {"used_percentage": 25},
             }
             env = os.environ.copy()
-            env["HOME"] = temp_dir
+            env["HOME"] = env["USERPROFILE"] = temp_dir
             env["NO_COLOR"] = "1"
             completed = subprocess.run(
                 [sys.executable, str(SCRIPT)],

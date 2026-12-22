@@ -1,0 +1,67 @@
+name: checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  install-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        # On Windows this is the bash of Git.
+        shell: bash
+    steps:
+      - name: Install make
+        if: runner.os == 'Windows'
+        run: choco install make --version 4.4.1 --no-progress --yes
+
+      # The checkout must be ~/workspace, where actions/checkout cannot write.
+      - name: Clone into ~/workspace
+        run: |
+          git clone --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" ~/workspace
+          cd ~/workspace
+          git fetch origin "$GITHUB_REF"
+          git checkout --detach "$GITHUB_SHA"
+
+      - name: Test
+        run: make -C ~/workspace test
+
+      - name: Install into the runner's home
+        run: |
+          cd ~/workspace
+          make bootstrap
+          make agent-sync-check
+
+      - name: Install for a second Claude account
+        run: |
+          cd ~/workspace
+          dirs='~/.claude:~/.claude-work'
+          if [ "$RUNNER_OS" = Windows ]; then dirs='~/.claude;~/.claude-work'; fi
+          make bootstrap CLAUDE_CONFIG_DIRS="$dirs"
+          make agent-sync-check CLAUDE_CONFIG_DIRS="$dirs"
+          test -f ~/.claude-work/settings.json
+
+      - name: Probe the machine
+        run: |
+          cd ~/workspace
+          make env-probe env-probe-check
+          cat .agents/env/*.yml
+
+      - name: Run make from PowerShell and cmd
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Set-Location "$HOME\workspace"
+          make agent-sync-check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmd /c "make agent-sync-check"
+          exit $LASTEXITCODE

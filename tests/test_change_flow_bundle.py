@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if os.name == "nt":
+    raise unittest.SkipTest("a maintainer tool, supported on Linux and macOS only")
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "change_flow_bundle.sh"
@@ -440,6 +442,7 @@ class ChangeFlowBundleTests(unittest.TestCase):
             if line.startswith(("TREE=", "MESSAGE_SHA256="))
         )
 
+    @unittest.skipUnless(os.path.isdir("/proc"), "the script looks in /proc")
     def test_retire_stops_while_a_process_works_in_the_worktree(self) -> None:
         self.commit_and_push()
         sleeper = subprocess.Popen(["sleep", "30"], cwd=self.worktree)

@@ -38,9 +38,10 @@ LEVEL_RED = "\033[38;5;160m"
 def shorten_home(path: str, home: str) -> str:
     if path == home:
         return "~"
-    prefix = home.rstrip("/") + "/"
-    if home and path.startswith(prefix):
-        return "~/" + path[len(prefix) :]
+    for separator in ("/", "\\"):
+        prefix = home.rstrip(separator) + separator
+        if home and path.startswith(prefix):
+            return "~" + separator + path[len(prefix) :]
     return path
 
 
@@ -255,7 +256,12 @@ def main() -> int:
     if not isinstance(payload, dict):
         return 0
     color = "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
-    output = render(payload, home=os.path.expanduser("~"), color=color)
+    home = os.path.expanduser("~")
+    if os.name == "nt":
+        # Windows looks for a program in the current directory before PATH, so
+        # a git.exe in the session's project would run instead of Git.
+        os.chdir(home)
+    output = render(payload, home=home, color=color)
     if output:
         print(output, end="")
     return 0

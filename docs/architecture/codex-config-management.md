@@ -15,7 +15,7 @@ Git 仓库保存“应当如何安装”的模板和脚本；`make bootstrap` �
 | 层级 | 内容 | 所有者 | 同步方式 |
 |---|---|---|---|
 | workspace-meta | `.agents/rules/` 中的跨项目方法、模板、安装器、状态评估器 | 本仓库 | 有意公开的 Git 远端；仅同步白名单中的可移植内容 |
-| 本机能力快照 | `.agents/env/<hostname -s>.yml` | 当前主机 | 本机 probe；Git 忽略 |
+| 本机能力快照 | `.agents/env/<host>.yml` | 当前主机 | 本机 probe；Git 忽略 |
 | Claude 工作区适配器 | `~/workspace/CLAUDE.md` 中的紧凑路由与安全底线 | workspace-meta | 本仓库 Git |
 | Codex 全局指导 | `~/.codex/AGENTS.md` 中的路由与安全底线标记块 | workspace-meta + 主机 | `make bootstrap` / `make sync` 只替换标记块 |
 | Codex 全局配置 | `~/.codex/config.toml` 中的标记 hook 块和声明的偏好字段 | workspace-meta + 主机 | `make bootstrap` / `make sync` 只替换 hook 标记块并按字段收敛声明的偏好 |
@@ -36,8 +36,8 @@ Claude 的用户层按配置目录划分：`~/.claude` 和 `CLAUDE_CONFIG_DIR` �
 目录（例如第二个账号使用的 `~/.claude-<account>`）各是一份独立的用户层，分别保存
 设置、skills、trust、auto memory 和登录状态。workspace-meta 把托管配置面收敛
 到主机上每个在用的 Claude 配置目录，其余内容留在各自目录中。目录列表是主机
-本地输入，不提交：`CLAUDE_CONFIG_DIRS` 是冒号分隔的列表（与 `PATH` 相同，
-因此目录名可以含空格），每一项必须是绝对路径或以 `~/` 开头；相对路径或
+本地输入，不提交：`CLAUDE_CONFIG_DIRS` 的分隔符与 `PATH` 相同（冒号，Windows
+上是分号），因此目录名可以含空格；每一项必须是绝对路径或以 `~/` 开头；相对路径或
 看起来像用空格拼接的多个路径会在任何写入前报错。设置了它时 Makefile 和
 bootstrap 把它原样交给同步器，列表中的目录不论名称都会被管理。未设置或为空时
 由 `scripts/sync_codex_config.py` 自己发现：`~/.claude` 加上每个含有
@@ -129,7 +129,9 @@ memory、向 operator 提问、委派和长时间无人值守运行等机制由 
 | `tests/test_claude_status_line.py` | Claude 状态栏字段、颜色、格式与失败降噪测试 |
 | `tests/test_governance_docs.py` | 文档闸门的仓库正例与关键负向场景 |
 | `tests/test_sync_codex_config.py` | 安装、迁移、保留、拒绝和幂等测试 |
+| `tests/test_installed_commands.py` | 在 agent 会用到的每种 shell 里实际运行安装好的 hook 和 status line 命令 |
 | `tests/test_bootstrap_local.py` | 在临时仓库副本和临时 HOME 中运行 bootstrap：配置目录发现、显式列表、无 Python 回退、拒绝相对路径和幂等 |
+| `.github/workflows/checks.yml` | 每次 push 在 Linux、macOS、Windows 上运行测试，并真实安装一遍 |
 | `docs/backlog.md` | 延后事项（含负责人与重启条件）、后续阶段与遗留缺口；事项关闭即移除 |
 | `docs/plans/` | 进行中的计划，只留在本机主检出、被忽略，永不提交；验收后删除 |
 | `projects/<project>/` | 独立项目仓库；不属于 workspace-meta 的跟踪范围 |
@@ -146,10 +148,11 @@ handler 只在容器格式和 `--agent claude|codex` 参数上不同，最终都
 2. 在 8 秒上限内执行非交互式 `git fetch --quiet --no-tags origin`。
 3. 基于同一次 fetch 后的引用计算相对 `origin/main` 的 behind/ahead 数。
 4. 执行 `scripts/env_probe.sh --check` 检查当前主机能力快照。
-5. 用 `statvfs` 检查 agent 临时目录所在文件系统：优先用 hook 输入里的
-   `scratchpad_dir`（Claude 提供），否则用 `TMPDIR`，再否则用 `/tmp`。
-   使用率达到 80% 或剩余空间低于 256 MiB 时给出警告，并指向
-   `.agents/rules/temporary-files.md`。阈值可用 `--temp-used-percent` 和
+5. 检查 agent 临时目录所在文件系统：优先用 hook 输入里的
+   `scratchpad_dir`（Claude 提供），否则用 `TMPDIR` 或 `TEMP`，再否则用 `/tmp`。
+   剩余空间低于 256 MiB，或使用率达到 80% 且剩余不到 10 GiB 时给出警告，并指向
+   `.agents/rules/temporary-files.md`。macOS 和 Windows 的临时目录在系统盘上，
+   用到 80% 很常见，所以还要看剩余空间。阈值可用 `--temp-used-percent` 和
    `--temp-min-free-mb` 调整。
 6. 检查会话所在项目是否就绪（只读文件系统，不启动子进程）：
    - 工作目录取 hook 输入的 `cwd`，否则取环境变量 `CLAUDE_PROJECT_DIR`；
@@ -217,6 +220,13 @@ Git。默认策略如下：
 - hash 一致：执行评估器；
 - hash 不一致或文件不可读：不执行脚本，只提示重新运行 `make sync`。
 
+loader 是写在命令里的一小段 Python（`python3 -I -X utf8 -c "…"`），不依赖某一种
+shell 的语法，在 sh、bash、zsh、fish、PowerShell 和 cmd 里都能运行。只有 Windows 上
+解释器路径的写法因 agent 而异：Claude Code 用 Git Bash 或 PowerShell 运行命令，Git
+Bash 会吃掉反斜杠，所以写 `/`；Codex 用 PowerShell 或 cmd，cmd 把 `/` 当作选项，所以写
+`\`。loader 只读一次脚本，执行的就是算过 hash 的那份内容；`-I` 使它不会导入会话所在
+项目里的同名模块（例如 `hashlib.py`）。Claude 的 status line 用同样的命令。
+
 这样，Git pull 带来的评估器逻辑变化不会在旧的已信任命令下静默运行。
 重新 bootstrap 会产生新命令，Codex 因命令 hash 变化而要求在 `/hooks` 中
 重新审查。workspace-meta 不自动写入或清理 Codex hook trust state。
@@ -244,7 +254,7 @@ JSON `systemMessage` 当作 UI 警告、把纯文本 stdout 当作 developer con
 `--claude-skill-template` 对应的 `skill <name> [<dir>]`，以及每个
 `--claude-rule-template` 对应的 `rule <name> [<dir>]`；目录名以 `~` 缩写，
 状态列按最长标签对齐。目录来自 `--claude-config-dir`（可重复）和
-`--claude-config-dirs`（冒号分隔）；两者都没有给出时，同步器按上文规则自行
+`--claude-config-dirs`（分隔符与 `PATH` 相同）；两者都没有给出时，同步器按上文规则自行
 发现。Makefile 和 bootstrap 只在设置了 `CLAUDE_CONFIG_DIRS` 时才传入目录，
 并总是传入 `.agents/host-templates/` 下的全部 `*-SKILL.md` 和 `*-RULE.md`。
 目录列表在报告
@@ -293,12 +303,14 @@ JSON `systemMessage` 当作 UI 警告、把纯文本 stdout 当作 developer con
 报告层把每个配置目录 `settings.json` 中的 SessionStart 和 `statusLine` 分为两个组件；
 Codex 和 Claude 的 hook/statusLine 漂移直接比较已解析结构中的 matcher、timeout、
 statusMessage、padding、脚本路径、命令目标、解释器、hash pin、hash 不匹配恢复命令
-和命令结构版本等托管字段。仅 pin 变化时会明确指出同步将信任当前仓库脚本；只有
+和命令结构版本等托管字段。仅 pin 变化时会明确指出同步将信任当前仓库脚本；已安装
+命令的结构版本不同时，其他命令字段的写法也不同，所以只报告版本变化；只有
 无法由这些字段解释的命令结构变化才保留原始 SHA-256 作为兜底证据。交互模式在
 确认提示前汇总本次将修改的组件或字段；Codex 原生 `tui.status_line` 继续使用已有的
 字段级列表比较。
 
-只有全部目标通过校验后才会在交互确认或 bootstrap 直接应用阶段开始原子写入。
+只有全部目标通过校验后才会在交互确认或 bootstrap 直接应用阶段开始原子写入。目标是
+符号链接时（例如指向 dotfiles 仓库），写入它指向的文件，链接保留。
 `make sync` 的 dry-run 和 `make agent-sync-check` 使用同一份内存渲染结果；前者只在
 存在漂移且没有错误时询问，后者始终只读。`make sync SYNC_EXPECT='标签;标签'`（标签与
 状态行一致）不询问：漂移的区域全部在列表内时直接应用，列表外的区域有漂移或标签

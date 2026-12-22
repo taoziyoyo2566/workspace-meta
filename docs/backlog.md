@@ -230,8 +230,11 @@ wants that status line converged.
 
 ## Portability
 
-Owner: workspace-meta. `scripts/bootstrap-local.sh` has never run under bash
-3.2. Restart: the first macOS host.
+Owner: workspace-meta. CI runs the tests, the installer, and the installed
+commands on macOS and Windows, but no real Claude Code or Codex session has
+used them there, and open Codex bugs affect its hooks on Windows
+(openai/codex#38168, openai/codex#66000). Restart: the first macOS or Windows
+host.
 
 ## Next Release
 

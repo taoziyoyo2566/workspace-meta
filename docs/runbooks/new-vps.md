@@ -2,7 +2,7 @@
 
 这份 runbook 适用于一台没有现成 workspace-meta 主机状态的新 VPS。它把
 仓库中的共享内容、每台主机必须自己配置的内容，以及“修改后如何生效”放在
-同一条可执行流程里。
+同一条可执行流程里。macOS 和 Windows 上步骤相同，准备工作的差别见第 1 节。
 
 ## 0. 先理解边界
 
@@ -11,12 +11,12 @@
 | 共享规则、模板、脚本、测试 | `~/workspace` | 是 |
 | 独立项目 checkout | `~/workspace/projects/<project>` | 项目各自同步 |
 | Codex 全局指导和 Hook 标记块 | `~/.codex/AGENTS.md`、`config.toml` | 由 `bootstrap` 收敛，不直接提交 |
-| Claude SessionStart、status line、托管 skills（`env-sync`、`project-bootstrap`、`interview`）和托管用户规则（`workspace-meta`） | `CLAUDE_CONFIG_DIRS`（冒号分隔）列出的每个 Claude 配置目录；未设置时自动发现 `~/.claude` 和每个含 `.claude.json` 的 `~/.claude-*`，跳过名称像副本或备份的目录 | 由 `bootstrap` 收敛，不直接提交 |
+| Claude SessionStart、status line、托管 skills（`env-sync`、`project-bootstrap`、`interview`）和托管用户规则（`workspace-meta`） | `CLAUDE_CONFIG_DIRS` 列出的每个 Claude 配置目录；未设置时自动发现 `~/.claude` 和每个含 `.claude.json` 的 `~/.claude-*`，跳过名称像副本或备份的目录 | 由 `bootstrap` 收敛，不直接提交 |
 | 凭据、登录、项目 trust、Hook trust、approval rules | `~/.codex/`、每个 Claude 配置目录 | 永不复制或提交 |
 | auto memory、模型/effort 默认值、permissions 与 auto mode、插件、MCP server | 每个 Claude 配置目录各自一份 | 否；属于该账号和主机 |
 | 会话历史插件的数据（例如 claude-mem 的 `~/.claude-mem/`） | 默认每个操作系统用户一份，所有 Claude 配置目录共用；见 [claude-mem runbook](claude-mem.md) | 否；永不复制或提交 |
 | 项目入口文件（`AGENTS.md` 和导入它的 `CLAUDE.md`） | `~/workspace/projects/<project>` | 项目各自的 Git；缺失时由 agent 创建，不由 bootstrap 生成 |
-| 本机能力快照 | `~/workspace/.agents/env/<hostname -s>.yml` | 否；本机生成并由 Git 忽略 |
+| 本机能力快照 | `~/workspace/.agents/env/<主机名>.yml` | 否；本机生成并由 Git 忽略 |
 
 不要从旧 VPS 复制 `auth.json`、`history`、`default.rules`、
 `permissions.rules`、Hook trust state，或整个 `~/.codex`、`~/.claude` 及其他
@@ -37,6 +37,16 @@ Claude 配置目录。
   或以日期结尾），否则自动发现会跳过它，只能用 `CLAUDE_CONFIG_DIRS` 显式列出；
 - 项目所需的 Docker、Ansible、Node 等工具由项目自己的治理文档决定。
 
+Windows 10/11 上，在 PowerShell 里安装 Git、Python 和 `make`：
+
+```powershell
+winget install Git.Git Python.Python.3.13 ezwinports.make
+```
+
+然后新开一个 Git Bash 窗口（随 Git 一起安装），本文其余命令都在里面运行。
+Windows 和 WSL 各有自己的用户目录：agent 在哪边运行，就在哪边安装一次；
+WSL 2 里按 Linux 操作。
+
 先做无写入检查：
 
 ```bash
@@ -52,6 +62,9 @@ claude --version  # 不使用 Claude 时可跳过
 安装它们或保存凭据。
 
 ## 2. 获取 workspace-meta
+
+仓库必须放在 `~/workspace`：规则、Hook 和 status line 都引用这个路径。放在别处
+时 `bootstrap` 会报告安装未完成。
 
 ### 全新 VPS
 
@@ -145,7 +158,7 @@ Git 命令管理嵌套项目。
 
 - **What**：运行环境探针，在当前 workspace-meta checkout 写入本机能力快照。
 - **Why now**：SessionStart 和环境检查需要一份不超过 7 天的当前主机事实。
-- **Target / effect**：只写 `~/workspace/.agents/env/<hostname -s>.yml`，不写凭据。
+- **Target / effect**：只写 `~/workspace/.agents/env/<主机名>.yml`，不写凭据。
 - **Risk / recovery**：这是可覆盖的本机运行时文件；修复环境后重新运行探针即可
   刷新同一主机快照。
 - **Excluded**：不安装软件、不登录服务、不修改 `~/.codex`/`~/.claude`，不 commit
@@ -163,7 +176,7 @@ make env-probe
 make env-probe-check
 ```
 
-这会生成 `.agents/env/<hostname -s>.yml`。它是带时间戳的本机能力快照，不是
+这会生成 `.agents/env/<主机名>.yml`。它是带时间戳的本机能力快照，不是
 凭据；脚本只记录通用工具可用性、Git 远端可达性等事实，不记录容器名称。
 该文件由 Git 忽略，不应 force-add、提交或复制到其他机器。
 
@@ -258,18 +271,19 @@ make agent-sync-check
 下面，并写明原因。`bootstrap` 不询问就写入，所以运行前先用只读的
 `make agent-sync-check` 看一遍这两个列表。
 
-列表不对，或要管理一个名称会被跳过的目录时，用冒号分隔的 `CLAUDE_CONFIG_DIRS`
-显式列出要管理的全部目录（与 `PATH` 相同，目录名可以含空格）。显式列表取代
-自动发现，其中的目录不论名称都会被管理。之后的 `sync` 和 `agent-sync-check`
-使用同一个列表（把 `<account>` 换成第二个配置目录的实际名称）：
+列表不对，或要管理一个名称会被跳过的目录时，用 `CLAUDE_CONFIG_DIRS` 显式列出
+要管理的全部目录。分隔符与 `PATH` 相同，所以目录名可以含空格：Linux 和 macOS 用
+冒号，Windows 用分号。显式列表取代自动发现，其中的目录不论名称都会被管理。之后的
+`sync` 和 `agent-sync-check` 使用同一个列表（把 `<account>` 换成第二个配置目录的
+实际名称，在 Windows 上把冒号换成分号）：
 
 ```bash
-make agent-sync-check CLAUDE_CONFIG_DIRS="$HOME/.claude:$HOME/.claude-<account>"
-make bootstrap CLAUDE_CONFIG_DIRS="$HOME/.claude:$HOME/.claude-<account>"
+make agent-sync-check CLAUDE_CONFIG_DIRS='~/.claude:~/.claude-<account>'
+make bootstrap CLAUDE_CONFIG_DIRS='~/.claude:~/.claude-<account>'
 ```
 
-每一项必须是绝对路径或以 `~/` 开头。相对路径，或用空格而不是冒号分隔的
-列表，会让同步器和 `scripts/bootstrap-local.sh` 在写入任何配置目录前报错退出。
+每一项必须是绝对路径或以 `~/` 开头。相对路径，或用空格分隔的列表，会让同步器和
+`scripts/bootstrap-local.sh` 在写入任何配置目录前报错退出。
 直接运行 `scripts/bootstrap-local.sh` 时规则相同：设置了 `CLAUDE_CONFIG_DIRS`
 就使用它，未设置就由同步器自动发现。没有 Python 3.11 时它无法自动发现，只把
 托管 skills 和托管用户规则装进列出的目录（未设置时只装 `~/.claude`），不改
@@ -389,12 +403,15 @@ checkout。workspace-meta 更新后重复第 7 节；项目更新则进入对应
 | `needs Python 3.11+`，或 `Bootstrap incomplete` 提示没有找到 Python | 安装 Python 3.11+ 后重新运行原命令；不要绕过同步器的解析校验 |
 | `mixed hook group` | 将 workspace-meta handler 与用户 handler 拆到不同 SessionStart group；不要删除未知的用户 handler |
 | `kept: statusLine owned outside workspace-meta` | 不是故障：该配置目录的 status line 属于其他工具（例如为第二个账号提供的包装器），同步器不改它。若明确要交给 workspace-meta，先在原 owner 处停用它，备份后只移除 `settings.json` 的 `statusLine` 字段，再运行 `make sync`，不要删除整个文件 |
-| 某个账号的配置目录缺少 workspace-meta SessionStart 组、托管 skill 或托管用户规则 | 健康时 SessionStart 不输出任何内容，所以没有提示不能说明 hook 存在；运行 `make agent-sync-check`，确认输出开头的配置目录列表包含该账号的 `CLAUDE_CONFIG_DIR`。它出现在 `Skipped as a likely copy or backup` 下，或根本没有出现（目录里还没有 `.claude.json`，先用该账号登录一次）时，用冒号分隔的 `CLAUDE_CONFIG_DIRS` 显式列出全部目录后重新同步，再用该账号启动新会话 |
-| 配置目录列表包含不该管理的目录 | 用冒号分隔的 `CLAUDE_CONFIG_DIRS` 显式列出要管理的目录；自动发现只选含 `.claude.json` 的 `~/.claude-*`，并跳过名称像副本或备份的目录 |
-| `ERROR: Claude config dir must be an absolute path or start with ~/` 或 `looks like a space-separated list` | `CLAUDE_CONFIG_DIRS` 中有相对路径，或用空格分隔了多个目录；改成冒号分隔的绝对路径或 `~/` 路径后重新运行。报错时没有写入任何配置目录 |
+| 某个账号的配置目录缺少 workspace-meta SessionStart 组、托管 skill 或托管用户规则 | 健康时 SessionStart 不输出任何内容，所以没有提示不能说明 hook 存在；运行 `make agent-sync-check`，确认输出开头的配置目录列表包含该账号的 `CLAUDE_CONFIG_DIR`。它出现在 `Skipped as a likely copy or backup` 下，或根本没有出现（目录里还没有 `.claude.json`，先用该账号登录一次）时，用 `CLAUDE_CONFIG_DIRS` 显式列出全部目录后重新同步，再用该账号启动新会话 |
+| 配置目录列表包含不该管理的目录 | 用 `CLAUDE_CONFIG_DIRS` 显式列出要管理的目录；自动发现只选含 `.claude.json` 的 `~/.claude-*`，并跳过名称像副本或备份的目录 |
+| `ERROR: Claude config dir must be an absolute path or start with ~/` 或 `looks like several paths` | `CLAUDE_CONFIG_DIRS` 中有相对路径，或分隔符不对；改成绝对路径或 `~/` 路径，并用报错里给出的分隔符，再重新运行。报错时没有写入任何配置目录 |
 | 启动提示 `project <name> has no Claude entry file`、`no Claude entry file imports its AGENTS.md` 或 `has no AGENTS.md` | 让 agent 在该项目开始实质工作，它按 `documentation.md` Project Bootstrap 创建缺失的入口文件并报告；已有文件互相冲突时 agent 只报告并提出修改建议。linked worktree 的主 checkout 已有该入口文件时不会出现这条提示，分支合并后自然得到它 |
 | Codex 启动提示 `project <name>: Codex does not load its CLAUDE.md` | 项目的 agent 事实在 `CLAUDE.md` 中，Codex 只读 `AGENTS.md` 且不能导入；agent 按 `codex-runtime.md` Project Entry Files 提出把内容移到 `AGENTS.md`、留下导入它的 `CLAUDE.md` 薄适配器，operator 同意后才改，不另建一份 `AGENTS.md` |
 | 多个非 Git 项目目录共用同一份 Claude auto memory 或 trust | 检查 `~/workspace/projects/.git` 是否是空目录；先查明它由什么创建，再决定是否移除 |
+| `Bootstrap incomplete` 提示安装的内容都指向 `~/workspace` | 仓库不在 `~/workspace`：把它移过去或重新克隆到那里，再运行 `make bootstrap` |
+| `the Python path … cannot be written for every Windows shell` | Python 装在带空格的路径下，而且该路径没有短文件名；把 Python 装到没有空格的路径，或用 `WORKSPACE_META_PYTHON` 指向这样的解释器 |
+| Windows 上 Codex 的 Hook 不运行，或总是提示 `status evaluator changed or is unavailable` | Codex 在 Windows 上有未修复的 Hook 缺陷：带引号的命令可能不执行（[openai/codex#38168](https://github.com/openai/codex/issues/38168)），Hook 可能拿不到用户目录等环境变量（[openai/codex#66000](https://github.com/openai/codex/issues/66000)）。规则经 `~/.codex/AGENTS.md` 加载，不受影响；改用 `make agent-sync-check` 和 `git fetch` 手动检查 |
 | Codex Hook 不触发 | 按第 6 节重新 bootstrap，再在 `/hooks` 审查/信任并启动新会话；同时检查 `AGENTS.override.md` 是否遮蔽全局指导 |
 | 仍然出现远端离线提示 | 检查 Git 凭据、DNS、远端可达性和 `~/.cache/workspace-meta/status.json` 的可写性 |
 | 普通命令反复询问 | 检查本机 `approval_policy`；`untrusted` 对未知命令更严格，使用精确的执行授权检查，不要添加宽泛白名单 |
@@ -412,6 +429,8 @@ checkout。workspace-meta 更新后重复第 7 节；项目更新则进入对应
 - 不自动 commit、push、merge、rebase、清理未知改动或修改另一台主机的配置。
 - 仓库修改完成后，保留可审查状态并明确报告“未提交/未推送”；发布需要单独的
   内容审查和授权。
+- 要从一台机器上移除 workspace-meta，按 [README](../../README.md#what-the-installer-changes)
+  的 “Remove it again” 操作。
 
 ## 11. 交接记录模板
 

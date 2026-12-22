@@ -20,7 +20,9 @@ set -euo pipefail
 # Registry always lives at the workspace root (this script's parent-of-parent),
 # regardless of which project's CWD invoked it — one shared registry per host.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HOST_MARKER="$(hostname -s)"
+# The short host name; `hostname -s` fails on Windows.
+HOST_MARKER="$(uname -n)"
+HOST_MARKER="${HOST_MARKER%%.*}"
 REGISTRY_DIR="${REPO_ROOT}/.agents/env"
 REGISTRY_FILE="${REGISTRY_DIR}/${HOST_MARKER}.yml"
 TTL_DAYS="${ENV_PROBE_TTL_DAYS:-7}"
@@ -67,11 +69,12 @@ fi
 have() { command -v "$1" >/dev/null 2>&1; }
 
 ver_or_absent() {
-  # $1 = command, $2 = version args
-  if have "$1"; then
-    local v
-    v="$($1 ${2:-"--version"} 2>/dev/null | head -1 | tr -d '"' || true)"
-    echo "{available: true, version: \"${v}\"}"
+  # $1 = command. One that cannot print its version is not usable: on Windows
+  # `python3` may be a stub that only points to the Microsoft Store.
+  local v
+  if have "$1" && v="$("$1" --version 2>/dev/null)"; then
+    v="${v%%[$'\r\n']*}"
+    echo "{available: true, version: \"${v//\"/}\"}"
   else
     echo "{available: false}"
   fi
@@ -105,7 +108,7 @@ probe_gh() {
 # origin. Signals "this host has working git + network + auth to its git host",
 # NOT that any given project's own remote is reachable.
 probe_git_push() {
-  if git -C "$REPO_ROOT" ls-remote origin HEAD >/dev/null 2>&1; then
+  if (cd "$REPO_ROOT" && git ls-remote origin HEAD) >/dev/null 2>&1; then
     echo "{remote_reachable: true}"
   else
     echo "{remote_reachable: false}"
@@ -132,6 +135,7 @@ trap 'rm -f "$REGISTRY_TMP"' EXIT
   echo "  ansible_lint: $(ver_or_absent ansible-lint)"
   echo "  yamllint: $(ver_or_absent yamllint)"
   echo "  python3: $(ver_or_absent python3)"
+  echo "  python: $(ver_or_absent python)"
   echo "  uv: $(ver_or_absent uv)"
   echo "  pip_audit: $(ver_or_absent pip-audit)"
   echo "  trivy: $(ver_or_absent trivy)"

@@ -330,19 +330,19 @@ def _check_links(root: Path, errors: list[str]) -> None:
             ) or relative_destination.as_posix() in RECORD_DIRECTORIES:
                 errors.append(
                     f"current document links a review record or running plan: "
-                    f"{source.relative_to(root)}: {raw_target}"
+                    f"{source.relative_to(root).as_posix()}: {raw_target}"
                 )
                 continue
             if not destination.exists():
                 errors.append(
-                    f"broken link in {source.relative_to(root)}: {raw_target}"
+                    f"broken link in {source.relative_to(root).as_posix()}: {raw_target}"
                 )
                 continue
             if fragment and destination.is_file():
                 anchors = anchor_cache.setdefault(destination, _anchors(destination))
                 if unquote(fragment) not in anchors:
                     errors.append(
-                        f"broken anchor in {source.relative_to(root)}: {raw_target}"
+                        f"broken anchor in {source.relative_to(root).as_posix()}: {raw_target}"
                     )
 
 
@@ -355,7 +355,7 @@ def _check_truth_lifecycle(root: Path, errors: list[str]) -> None:
         if DATE_PATTERN.search(content):
             errors.append(
                 f"dated observation belongs in the register, the backlog, a commit "
-                f"message, or the evidence store: {path.relative_to(root)}"
+                f"message, or the evidence store: {path.relative_to(root).as_posix()}"
             )
 
 
@@ -419,14 +419,14 @@ def _check_tracked_routes(root: Path, errors: list[str]) -> None:
                 str(root),
                 "ls-files",
                 "--error-unmatch",
-                str(path.relative_to(root)),
+                path.relative_to(root).as_posix(),
             ],
             capture_output=True,
             check=False,
             text=True,
         )
         if result.returncode != 0:
-            errors.append(f"routed documentation is not tracked: {path.relative_to(root)}")
+            errors.append(f"routed documentation is not tracked: {path.relative_to(root).as_posix()}")
 
 
 def check(root: Path = ROOT) -> list[str]:

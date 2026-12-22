@@ -6,14 +6,16 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 import json
+import ntpath
 import os
 from pathlib import Path
 import re
-import select
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Callable, Sequence
 
@@ -25,6 +27,9 @@ DEFAULT_FETCH_TIMEOUT = 8
 DEFAULT_COMMAND_TIMEOUT = 5
 DEFAULT_TEMP_USED_PERCENT = 80
 DEFAULT_TEMP_MIN_FREE_MB = 256
+# The used share counts only below this much free space: on macOS and Windows
+# the temporary directory is on the system disk, where 80% used is normal.
+TEMP_AMPLE_FREE_MB = 10 * 1024
 HOOK_INPUT_TIMEOUT = 1.0
 HOOK_INPUT_LIMIT = 65536
 # Each Claude entry file with the import line that loads the root AGENTS.md;
@@ -68,6 +73,7 @@ class StatusConfig:
     temp_used_percent: int = DEFAULT_TEMP_USED_PERCENT
     temp_min_free_mb: int = DEFAULT_TEMP_MIN_FREE_MB
     agent: str = "claude"
+    bash: str = "bash"
     # None turns the project readiness check off.
     project_root: Path | None = None
 
@@ -82,7 +88,8 @@ class StatusEvaluation:
 
 
 Runner = Callable[[Sequence[str], int], CommandResult]
-StatVfs = Callable[[str], os.statvfs_result]
+# Returns the total, used, and free bytes of a path's filesystem.
+DiskUsage = Callable[[str], "tuple[int, int, int]"]
 # Returns a file's text, or None when it is absent or cannot be read.
 ReadFile = Callable[[Path], "str | None"]
 
@@ -91,24 +98,37 @@ def run_command(argv: Sequence[str], timeout: int) -> CommandResult:
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
     try:
-        completed = subprocess.run(
+        with subprocess.Popen(
             list(argv),
-            capture_output=True,
-            check=False,
             env=env,
+            # The hook's own input is for this script, not for the command.
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired as exc:
-        return CommandResult(
-            returncode=124,
-            stdout=exc.stdout or "",
-            stderr=exc.stderr or "",
-            timed_out=True,
-        )
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                if os.name == "nt":
+                    # There a kill ends git but not the helpers it started, and
+                    # this script would wait until they close their output.
+                    subprocess.run(
+                        ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                        capture_output=True,
+                        check=False,
+                    )
+                process.kill()
+                return CommandResult(returncode=124, timed_out=True)
     except OSError as exc:
         return CommandResult(returncode=127, stderr=str(exc))
-    return CommandResult(completed.returncode, completed.stdout, completed.stderr)
+    return CommandResult(process.returncode, stdout, stderr)
+
+
+def git_bash(runner: Runner, timeout: int) -> str:
+    """The bash of Git for Windows; a bare "bash" there is the WSL launcher."""
+    exec_path = runner(["git", "--exec-path"], timeout).stdout.strip()
+    return ntpath.normpath(ntpath.join(exec_path, "../../../bin/bash.exe"))
 
 
 def load_cache(path: Path) -> dict[str, int]:
@@ -151,21 +171,31 @@ def read_hook_input(stream, timeout: float = HOOK_INPUT_TIMEOUT) -> dict:
         if stream.isatty():
             return {}
         fd = stream.fileno()
-        deadline = time.monotonic() + timeout
-        data = b""
-        while len(data) < HOOK_INPUT_LIMIT:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return {}
-            ready, _, _ = select.select([fd], [], [], remaining)
-            if not ready:
-                return {}
-            chunk = os.read(fd, HOOK_INPUT_LIMIT - len(data))
-            if not chunk:
-                break
-            data += chunk
-        parsed = json.loads(data.decode("utf-8") or "{}")
     except (AttributeError, OSError, ValueError):
+        return {}
+    data = bytearray()
+
+    def read() -> None:
+        # Not stream.read(): Python cannot exit cleanly while a thread is
+        # blocked inside the stream's own buffer.
+        try:
+            while len(data) < HOOK_INPUT_LIMIT:
+                chunk = os.read(fd, HOOK_INPUT_LIMIT - len(data))
+                if not chunk:
+                    return
+                data.extend(chunk)
+        except OSError:
+            data.clear()
+
+    # A thread waits because select() accepts no pipe on Windows.
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(timeout)
+    if reader.is_alive():
+        return {}
+    try:
+        parsed = json.loads(data.decode("utf-8") or "{}")
+    except ValueError:
         return {}
     return parsed if isinstance(parsed, dict) else {}
 
@@ -174,7 +204,7 @@ def choose_temp_root(hook_input: dict, environ: dict[str, str]) -> Path:
     scratch = hook_input.get("scratchpad_dir")
     if isinstance(scratch, str) and scratch:
         return Path(scratch)
-    return Path(environ.get("TMPDIR") or "/tmp")
+    return Path(environ.get("TMPDIR") or environ.get("TEMP") or "/tmp")
 
 
 def choose_project_root(
@@ -278,7 +308,7 @@ def imports_agents_md(text: str, import_line: str = "@AGENTS.md") -> bool:
 def project_name(root: Path, workspace: Path) -> str:
     projects = Path(os.path.realpath(Path(workspace) / "projects"))
     try:
-        return str(root.relative_to(projects))
+        return root.relative_to(projects).as_posix()
     except ValueError:
         return root.name
 
@@ -337,7 +367,7 @@ def project_readiness_message(
 
 
 def temp_space_message(
-    root: Path, used_percent: int, min_free_mb: int, statvfs: StatVfs
+    root: Path, used_percent: int, min_free_mb: int, disk_usage: DiskUsage
 ) -> str | None:
     # The scratch directory may not exist yet; its filesystem is the nearest
     # existing ancestor's.
@@ -345,16 +375,15 @@ def temp_space_message(
     while not path.exists() and path != path.parent:
         path = path.parent
     try:
-        result = statvfs(str(path))
+        _, used, free = disk_usage(str(path))
     except OSError:
         return f"temporary space at {root} could not be measured"
-    used = (result.f_blocks - result.f_bfree) * result.f_frsize
-    free = result.f_bavail * result.f_frsize
     if used + free <= 0:
         return None
     percent = used * 100 // (used + free)
     free_mb = free // (1024 * 1024)
-    if percent < used_percent and free_mb >= min_free_mb:
+    filling = percent >= used_percent and free_mb < TEMP_AMPLE_FREE_MB
+    if not filling and free_mb >= min_free_mb:
         return None
     return (
         f"temporary space at {root} is {percent}% used ({free_mb} MiB free); "
@@ -378,7 +407,7 @@ def evaluate_status(
     runner: Runner = run_command,
     now: int | None = None,
     initial_cache: dict[str, int] | None = None,
-    statvfs: StatVfs = os.statvfs,
+    disk_usage: DiskUsage = shutil.disk_usage,
     read_file: ReadFile = read_entry_file,
 ) -> StatusEvaluation:
     current_time = int(time.time()) if now is None else now
@@ -436,14 +465,17 @@ def evaluate_status(
                 messages.append("origin/main is unavailable; sync state is unknown")
                 cache["last_remote_warning"] = current_time
         if behind is not None and behind > 0:
-            messages.append("governance is behind origin/main; run: git -C ~/workspace pull")
+            messages.append(
+                "governance is behind origin/main; read what is new: git -C ~/workspace "
+                "log -p HEAD..origin/main; then update as ~/workspace/README.md describes"
+            )
         if dirty or (ahead is not None and ahead > 0):
             messages.append(
                 "governance has uncommitted or unpushed changes; run: git -C ~/workspace status"
             )
 
     env_check = runner(
-        ["bash", str(config.workspace / "scripts" / "env_probe.sh"), "--check"],
+        [config.bash, str(config.workspace / "scripts" / "env_probe.sh"), "--check"],
         config.command_timeout,
     )
     if env_check.returncode != 0:
@@ -456,7 +488,7 @@ def evaluate_status(
             config.temp_root,
             config.temp_used_percent,
             config.temp_min_free_mb,
-            statvfs,
+            disk_usage,
         )
         if temp_message:
             messages.append(temp_message)
@@ -505,6 +537,10 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    if os.name == "nt":
+        # Windows looks for a program in the current directory before PATH, so
+        # a git.exe in the session's project would run instead of Git.
+        os.chdir(Path.home())
     hook_input = read_hook_input(sys.stdin)
     environ = dict(os.environ)
     config = StatusConfig(
@@ -517,6 +553,7 @@ def main() -> int:
         temp_used_percent=args.temp_used_percent,
         temp_min_free_mb=max(0, args.temp_min_free_mb),
         agent=args.agent,
+        bash=git_bash(run_command, DEFAULT_COMMAND_TIMEOUT) if os.name == "nt" else "bash",
         project_root=choose_project_root(hook_input, environ, args.workspace),
     )
     evaluation = evaluate_status(config)

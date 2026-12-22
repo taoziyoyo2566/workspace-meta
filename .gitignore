@@ -1,5 +1,6 @@
 *
 !.gitignore
+!.gitattributes
 !README.md
 !LICENSE
 !Makefile
@@ -44,10 +45,14 @@
 !tests/test_claude_status_line.py
 !tests/test_governance_docs.py
 !tests/test_bootstrap_local.py
+!tests/test_installed_commands.py
 !tests/test_rule_eval.py
 !tests/test_verify_committed_copy.py
 !tests/test_change_flow_bundle.py
 !tests/test_session_digest.py
+!.github/
+!.github/workflows/
+!.github/workflows/checks.yml
 !evals/
 !evals/rules/
 !evals/rules/README.md
