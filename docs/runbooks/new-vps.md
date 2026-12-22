@@ -386,7 +386,7 @@ checkout。workspace-meta 更新后重复第 7 节；项目更新则进入对应
 |---|---|
 | `env-probe-check` 提示 missing/stale | 回到第 4 节的 action brief，运行 `make env-probe`，审核后再运行 check |
 | `agent-sync-check` 返回非零 | 先读它列出的具体目标；输入无效先修复主机 JSON/TOML，配置漂移运行 `make sync` 审核并确认 |
-| Python/tomllib 不可用，或 `Bootstrap incomplete` | 安装 Python 3.11+ 后重新运行 `make bootstrap`；不要绕过同步器的解析校验 |
+| `needs Python 3.11+`，或 `Bootstrap incomplete` 提示没有找到 Python | 安装 Python 3.11+ 后重新运行原命令；不要绕过同步器的解析校验 |
 | `mixed hook group` | 将 workspace-meta handler 与用户 handler 拆到不同 SessionStart group；不要删除未知的用户 handler |
 | `kept: statusLine owned outside workspace-meta` | 不是故障：该配置目录的 status line 属于其他工具（例如为第二个账号提供的包装器），同步器不改它。若明确要交给 workspace-meta，先在原 owner 处停用它，备份后只移除 `settings.json` 的 `statusLine` 字段，再运行 `make sync`，不要删除整个文件 |
 | 某个账号的配置目录缺少 workspace-meta SessionStart 组、托管 skill 或托管用户规则 | 健康时 SessionStart 不输出任何内容，所以没有提示不能说明 hook 存在；运行 `make agent-sync-check`，确认输出开头的配置目录列表包含该账号的 `CLAUDE_CONFIG_DIR`。它出现在 `Skipped as a likely copy or backup` 下，或根本没有出现（目录里还没有 `.claude.json`，先用该账号登录一次）时，用冒号分隔的 `CLAUDE_CONFIG_DIRS` 显式列出全部目录后重新同步，再用该账号启动新会话 |
@@ -398,6 +398,7 @@ checkout。workspace-meta 更新后重复第 7 节；项目更新则进入对应
 | Codex Hook 不触发 | 按第 6 节重新 bootstrap，再在 `/hooks` 审查/信任并启动新会话；同时检查 `AGENTS.override.md` 是否遮蔽全局指导 |
 | 仍然出现远端离线提示 | 检查 Git 凭据、DNS、远端可达性和 `~/.cache/workspace-meta/status.json` 的可写性 |
 | 普通命令反复询问 | 检查本机 `approval_policy`；`untrusted` 对未知命令更严格，使用精确的执行授权检查，不要添加宽泛白名单 |
+| `Bootstrap incomplete` 提示 pre-commit 守卫不会运行 | `.githooks/pre-commit` 缺失或不可执行：用 `git checkout -- .githooks/pre-commit` 恢复，或 `chmod +x`，再运行 `make bootstrap`；其他部分已照常安装 |
 | `core.hooksPath` 不正确 | 按第 6 节重新 bootstrap，确认 `.git/config` 可写 |
 | 项目命令跑到了 workspace-meta | 使用 `git -C "$HOME/workspace/projects/<project>" ...`，并先确认最近的 `.git` 根目录 |
 

@@ -1,4 +1,4 @@
-.PHONY: bootstrap sync agent-sync-check docs-check env-probe env-probe-check test verify-committed rule-eval
+.PHONY: require-python bootstrap sync agent-sync-check docs-check env-probe env-probe-check test verify-committed rule-eval
 
 # Python 3.11+ (tomllib) is required to run the sync script and tests. Discover one
 # at parse time so a macOS system python3 (often 3.9 without tomllib) can't shadow a
@@ -31,15 +31,23 @@ AGENT_SYNC_COMMAND = "$(PYTHON)" scripts/sync_codex_config.py \
 	$(foreach template,$(CLAUDE_RULE_TEMPLATES),--claude-rule-template "$(template)") \
 	$(CLAUDE_CONFIG_DIRS_ARG)
 
+# Stops a target that needs tomllib before Python prints a traceback. The
+# bootstrap makes its own check, because it installs what it can without Python.
+require-python:
+	@"$(PYTHON)" -c 'import tomllib' >/dev/null 2>&1 || { \
+		echo "ERROR: this target needs Python 3.11+, and '$(PYTHON)' is not one." >&2; \
+		echo "Install it, or set WORKSPACE_META_PYTHON to its path, and run the command again." >&2; \
+		exit 1; }
+
 # make exports a CLAUDE_CONFIG_DIRS set on its command line or in the
 # environment, so the bootstrap reads the same list or discovers the same dirs.
 bootstrap:
 	./scripts/bootstrap-local.sh
 
-sync: ## Inspect, confirm, and synchronize workspace-meta-managed host configuration (SYNC_EXPECT='label;label' applies without a prompt only when no other area drifts)
+sync: require-python ## Inspect, confirm, and synchronize workspace-meta-managed host configuration (SYNC_EXPECT='label;label' applies without a prompt only when no other area drifts)
 	@$(AGENT_SYNC_COMMAND) $(if $(strip $(value SYNC_EXPECT)),--expect '$(subst ','\'',$(value SYNC_EXPECT))',--interactive)
 
-agent-sync-check: ## Report host Claude/Codex managed-config drift without writing files
+agent-sync-check: require-python ## Report host Claude/Codex managed-config drift without writing files
 	@$(AGENT_SYNC_COMMAND) --check
 
 env-probe: ## Probe this host's capabilities into .agents/env/<host>.yml (rule: .agents/rules/environment-truth.md)
@@ -51,7 +59,7 @@ env-probe-check: ## Fail if this host's capability registry is missing or stale 
 docs-check: ## Validate workspace-meta documentation structure and routes
 	@"$(PYTHON)" scripts/check_documentation.py
 
-test: docs-check ## Run workspace-meta regression tests
+test: require-python docs-check ## Run workspace-meta regression tests
 	@"$(PYTHON)" -m unittest discover -s tests -v
 
 verify-committed: ## Run make test on a temporary copy in which every file the whitelist admits is committed
@@ -66,7 +74,7 @@ JUDGE_MODEL ?=
 RULE_EVAL = "$(PYTHON)" scripts/rule_eval.py run --agent $(AGENT) --trials $(TRIALS) \
 	$(if $(MODEL),--model "$(MODEL)") $(if $(JUDGE_MODEL),--judge-model "$(JUDGE_MODEL)")
 
-rule-eval: ## Compare agent behavior under two rules versions; uses API credit (AGENT=claude|codex BEFORE=ref AFTER=ref|dir OUT=dir)
+rule-eval: require-python ## Compare agent behavior under two rules versions; uses API credit (AGENT=claude|codex BEFORE=ref AFTER=ref|dir OUT=dir)
 	@test -n "$(OUT)" || { echo "set OUT=<directory outside the repository>"; exit 2; }
 	@$(RULE_EVAL) --rules "$(BEFORE)" --label before --out "$(OUT)/before"
 	@$(RULE_EVAL) --rules "$(AFTER)" --label after --out "$(OUT)/after"

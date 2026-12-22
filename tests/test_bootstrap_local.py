@@ -39,6 +39,8 @@ class BootstrapLocalTests(unittest.TestCase):
             ROOT / ".agents" / "host-templates",
             self.repo / ".agents" / "host-templates",
         )
+        shutil.copytree(ROOT / ".githooks", self.repo / ".githooks")
+        shutil.copy(ROOT / "Makefile", self.repo / "Makefile")
         subprocess.run(
             ["git", "init", "-q", str(self.repo)],
             check=True,
@@ -230,6 +232,58 @@ class BootstrapLocalTests(unittest.TestCase):
         self.assert_installed(self.home)
         self.assert_installed(self.home / ".claude-x")
         self.assertFalse((self.repo / "~").exists())
+
+    def test_a_guard_that_cannot_run_makes_the_install_incomplete(self) -> None:
+        hook = self.repo / ".githooks" / "pre-commit"
+        for state in ("not executable", "missing"):
+            with self.subTest(state=state):
+                if state == "missing":
+                    hook.unlink()
+                else:
+                    hook.chmod(0o644)
+
+                completed = self.run_bootstrap()
+
+                self.assertEqual(completed.returncode, 1, completed.stderr)
+                self.assertIn("ERROR: Bootstrap incomplete", completed.stderr)
+                self.assertIn(str(hook), completed.stderr)
+                self.assertNotIn("Python", completed.stderr)
+                self.assertNotIn("Bootstrap complete", completed.stdout)
+                # Everything else is still installed.
+                self.assertTrue((self.home / ".claude" / "settings.json").is_file())
+                self.assertTrue((self.codex_home / "config.toml").is_file())
+
+    def test_an_incomplete_install_names_every_reason(self) -> None:
+        self.stub_python_away()
+        (self.repo / ".githooks" / "pre-commit").unlink()
+
+        completed = self.run_bootstrap()
+
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        report = completed.stderr.partition("ERROR: Bootstrap incomplete")[2]
+        self.assertIn("pre-commit", report)
+        self.assertIn("Python 3.11+", report)
+
+    def test_make_targets_name_a_missing_python_instead_of_a_traceback(self) -> None:
+        old_python = self.home / "old-python"
+        old_python.write_text("#!/bin/sh\necho Traceback >&2\nexit 1\n", encoding="utf-8")
+        old_python.chmod(0o755)
+        for target in ("sync", "agent-sync-check", "test", "rule-eval"):
+            with self.subTest(target=target):
+                completed = subprocess.run(
+                    ["make", target, f"PYTHON={old_python}", f"OUT={self.home}/out"],
+                    cwd=self.repo,
+                    env=self.env(),
+                    capture_output=True,
+                    check=False,
+                    text=True,
+                )
+
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn("needs Python 3.11+", completed.stderr)
+                self.assertIn(str(old_python), completed.stderr)
+                self.assertNotIn("Traceback", completed.stderr)
+                self.assertEqual(list(self.home.iterdir()), [old_python])
 
     def test_relative_or_space_separated_dirs_are_refused_before_any_write(
         self,

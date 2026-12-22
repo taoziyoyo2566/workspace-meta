@@ -16,7 +16,8 @@ Usage: make bootstrap [CLAUDE_CONFIG_DIRS="DIR:DIR..."]
 
 Configures host-local workspace-meta integration (per-host; nothing here is
 committed — the installer lives in the repo, the generated host files do not):
-  - sets this repo's core.hooksPath to .githooks
+  - sets this repo's core.hooksPath to .githooks; a missing or non-executable
+    pre-commit guard makes the run report that it is incomplete and exit 1
   - checks global git identity without writing identity values
   - synchronizes workspace-meta-owned hooks and status line into settings.json
     of every Claude config dir. CLAUDE_CONFIG_DIRS is a colon-separated list
@@ -175,6 +176,9 @@ valid_git_email() {
   esac
 }
 
+# What this run could not install; any entry makes the run report failure.
+incomplete=()
+
 # ── git pre-commit guard ─────────────────────────────────────────────────────
 hooks_path=".githooks"
 prev_hooks_path="$(git -C "$repo_root" config --local --get core.hooksPath || true)"
@@ -186,8 +190,8 @@ hook_file="$repo_root/$hooks_path/pre-commit"
 if [ -x "$hook_file" ]; then
   info "Git pre-commit guard active: core.hooksPath=$hooks_path"
 else
-  warn "core.hooksPath=$hooks_path set, but $hook_file is missing or not executable —"
-  warn "  the whitelist guard will NOT run until it is restored (chmod +x / git checkout)."
+  warn "core.hooksPath=$hooks_path set, but $hook_file is missing or not executable"
+  incomplete+=("The pre-commit whitelist guard will not run: $hook_file is missing or not executable. Restore it with git checkout or chmod +x.")
 fi
 
 # ── git identity (report only) ───────────────────────────────────────────────
@@ -205,7 +209,6 @@ fi
 codex_home="${CODEX_HOME:-$HOME/.codex}"
 [ "$warn_deprecated_codex_flag" = false ] || warn "--write-codex is deprecated; managed agent sync now runs by default."
 python_bin="$(bash "$repo_root/scripts/find_python.sh" || true)"
-incomplete=false
 if [ -n "$python_bin" ]; then
   claude_args=()
   # ${a[@]+...} keeps an empty array safe under `set -u` in bash 3.2 (macOS).
@@ -231,7 +234,7 @@ if [ -n "$python_bin" ]; then
     --codex-home "$codex_home" \
     ${claude_args[@]+"${claude_args[@]}"}
 else
-  incomplete=true
+  incomplete+=("No Python 3.11+ was found, so the Claude SessionStart check and status line and all Codex configuration are not installed. Install it, or set WORKSPACE_META_PYTHON to its path.")
   warn "Python 3.11+ with tomllib is unavailable; skipped safe agent configuration synchronization"
   if [ "$claude_config_dirs_explicit" = false ]; then
     warn "config dir discovery needs Python; installing skills and rules into ~/.claude only."
@@ -281,11 +284,11 @@ else
     done
   done
 fi
-if [ "$incomplete" = true ]; then
+if [ "${#incomplete[@]}" -gt 0 ]; then
   {
-    echo "[workspace-meta] ERROR: Bootstrap incomplete: no Python 3.11+ was found."
-    echo "[workspace-meta]   Not installed: the Claude SessionStart check and status line, and all Codex configuration."
-    echo "[workspace-meta]   Install Python 3.11+, or set WORKSPACE_META_PYTHON to its path, then run make bootstrap again."
+    printf '[workspace-meta] ERROR: Bootstrap incomplete:\n'
+    printf '[workspace-meta]   - %s\n' "${incomplete[@]}"
+    printf '[workspace-meta] Then run make bootstrap again.\n'
   } >&2
   exit 1
 fi
