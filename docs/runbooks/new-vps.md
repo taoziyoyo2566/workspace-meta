@@ -275,7 +275,8 @@ make bootstrap CLAUDE_CONFIG_DIRS="$HOME/.claude:$HOME/.claude-<account>"
 托管 skills 和托管用户规则装进列出的目录（未设置时只装 `~/.claude`），不改
 `settings.json`；不带所有权标记的同名 skill 或规则同样保留，并打印
 `kept <name> skill owned outside workspace-meta` 或
-`kept <name> rule owned outside workspace-meta`，后面跟文件路径。
+`kept <name> rule owned outside workspace-meta`，后面跟文件路径。这时安装没有
+完成：它最后报 `ERROR: Bootstrap incomplete`、列出没有安装的内容，并以 1 退出。
 
 标记块之外的主机内容会保留。如果某个 Claude 配置目录已有不带 workspace-meta
 标记的 `statusLine`（例如另一个自行安装 status line 的工具，比如为第二个账号
@@ -385,7 +386,7 @@ checkout。workspace-meta 更新后重复第 7 节；项目更新则进入对应
 |---|---|
 | `env-probe-check` 提示 missing/stale | 回到第 4 节的 action brief，运行 `make env-probe`，审核后再运行 check |
 | `agent-sync-check` 返回非零 | 先读它列出的具体目标；输入无效先修复主机 JSON/TOML，配置漂移运行 `make sync` 审核并确认 |
-| Python/tomllib 不可用 | 安装 Python 3.11+；不要绕过同步器的解析校验 |
+| Python/tomllib 不可用，或 `Bootstrap incomplete` | 安装 Python 3.11+ 后重新运行 `make bootstrap`；不要绕过同步器的解析校验 |
 | `mixed hook group` | 将 workspace-meta handler 与用户 handler 拆到不同 SessionStart group；不要删除未知的用户 handler |
 | `kept: statusLine owned outside workspace-meta` | 不是故障：该配置目录的 status line 属于其他工具（例如为第二个账号提供的包装器），同步器不改它。若明确要交给 workspace-meta，先在原 owner 处停用它，备份后只移除 `settings.json` 的 `statusLine` 字段，再运行 `make sync`，不要删除整个文件 |
 | 某个账号的配置目录缺少 workspace-meta SessionStart 组、托管 skill 或托管用户规则 | 健康时 SessionStart 不输出任何内容，所以没有提示不能说明 hook 存在；运行 `make agent-sync-check`，确认输出开头的配置目录列表包含该账号的 `CLAUDE_CONFIG_DIR`。它出现在 `Skipped as a likely copy or backup` 下，或根本没有出现（目录里还没有 `.claude.json`，先用该账号登录一次）时，用冒号分隔的 `CLAUDE_CONFIG_DIRS` 显式列出全部目录后重新同步，再用该账号启动新会话 |

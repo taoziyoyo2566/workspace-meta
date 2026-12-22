@@ -23,7 +23,8 @@ committed — the installer lives in the repo, the generated host files do not):
     of absolute or ~/ paths; unset, the sync discovers ~/.claude plus every
     ~/.claude-* dir holding a .claude.json, skips names that look like a copy
     or backup, and prints both lists before it writes a config dir (without
-    Python, only the skills and rules are installed, into ~/.claude when unset)
+    Python 3.11+, only the skills and rules are installed, into ~/.claude when
+    unset, and the run reports that it is incomplete and exits 1)
   - synchronizes managed blocks into Codex AGENTS.md and config.toml, and
     reconciles declared Codex preference fields while preserving host-local settings:
       * one shared, ordered status evaluator for Claude and Codex
@@ -204,6 +205,7 @@ fi
 codex_home="${CODEX_HOME:-$HOME/.codex}"
 [ "$warn_deprecated_codex_flag" = false ] || warn "--write-codex is deprecated; managed agent sync now runs by default."
 python_bin="$(bash "$repo_root/scripts/find_python.sh" || true)"
+incomplete=false
 if [ -n "$python_bin" ]; then
   claude_args=()
   # ${a[@]+...} keeps an empty array safe under `set -u` in bash 3.2 (macOS).
@@ -229,6 +231,7 @@ if [ -n "$python_bin" ]; then
     --codex-home "$codex_home" \
     ${claude_args[@]+"${claude_args[@]}"}
 else
+  incomplete=true
   warn "Python 3.11+ with tomllib is unavailable; skipped safe agent configuration synchronization"
   if [ "$claude_config_dirs_explicit" = false ]; then
     warn "config dir discovery needs Python; installing skills and rules into ~/.claude only."
@@ -277,5 +280,13 @@ else
       fi
     done
   done
+fi
+if [ "$incomplete" = true ]; then
+  {
+    echo "[workspace-meta] ERROR: Bootstrap incomplete: no Python 3.11+ was found."
+    echo "[workspace-meta]   Not installed: the Claude SessionStart check and status line, and all Codex configuration."
+    echo "[workspace-meta]   Install Python 3.11+, or set WORKSPACE_META_PYTHON to its path, then run make bootstrap again."
+  } >&2
+  exit 1
 fi
 info "Bootstrap complete"

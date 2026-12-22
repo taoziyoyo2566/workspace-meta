@@ -51,7 +51,8 @@ bootstrap 把它原样交给同步器，列表中的目录不论名称都会被�
 列出。check、sync 和 bootstrap 在写入任何配置目录前先打印解析出的目录列表和
 跳过的目录。没有 Python 3.11 时 bootstrap 无法发现目录：它只把托管 skills
 和托管用户规则装进 `CLAUDE_CONFIG_DIRS` 列出的目录（未设置时只装
-`~/.claude`），同样保留不带所有权标记的同名文件，不改任何 `settings.json`。组织托管、主机用户层、
+`~/.claude`），同样保留不带所有权标记的同名文件，不改任何 `settings.json`，
+最后报告安装未完成并以 1 退出。组织托管、主机用户层、
 workspace、项目和项目本地个人文件这五层的所有权模型以
 [Agent 配置层与托管配置面](../../.agents/host-templates/README-agents.md#managed-and-host-local-surfaces)
 为准。

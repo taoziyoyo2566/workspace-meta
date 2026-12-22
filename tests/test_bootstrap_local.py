@@ -121,6 +121,17 @@ class BootstrapLocalTests(unittest.TestCase):
             template = templates / f"{name}-RULE.md"
             self.assertEqual(installed.read_bytes(), template.read_bytes(), installed)
 
+    def assert_outcome(self, completed, python: str) -> None:
+        """A full install succeeds; one without Python says it is incomplete."""
+        if python == "available":
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn("Bootstrap complete", completed.stdout)
+            self.assertNotIn("Bootstrap incomplete", completed.stderr)
+        else:
+            self.assertEqual(completed.returncode, 1, completed.stderr)
+            self.assertIn("ERROR: Bootstrap incomplete", completed.stderr)
+            self.assertNotIn("Bootstrap complete", completed.stdout)
+
     def assert_untouched(self, directory: Path) -> None:
         self.assertEqual(
             [path.name for path in directory.iterdir()], [".claude.json"], directory
@@ -134,7 +145,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
         completed = self.run_bootstrap()
 
-        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assert_outcome(completed, "available")
         self.assertIn(
             "Claude config dirs (CLAUDE_CONFIG_DIRS):\n"
             "  ~/.claude\n"
@@ -187,7 +198,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
         completed = self.run_bootstrap(f"{first}::{spaced}")
 
-        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assert_outcome(completed, "missing")
         self.assertIn("skipped safe agent configuration synchronization", completed.stderr)
         self.assertNotIn("discovery needs Python", completed.stderr)
         for directory in (first, spaced):
@@ -204,7 +215,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
         completed = self.run_bootstrap("  ")
 
-        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assert_outcome(completed, "missing")
         self.assertIn("discovery needs Python", completed.stderr)
         self.assert_installed(self.home / ".claude")
         self.assertFalse((self.home / ".claude" / "settings.json").exists())
@@ -215,7 +226,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
         completed = self.run_bootstrap("~:~/.claude-x")
 
-        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assert_outcome(completed, "missing")
         self.assert_installed(self.home)
         self.assert_installed(self.home / ".claude-x")
         self.assertFalse((self.repo / "~").exists())
@@ -303,7 +314,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
                 completed = self.run_bootstrap(str(directory))
 
-                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assert_outcome(completed, python)
                 self.assertEqual(
                     foreign.read_text(encoding="utf-8"), seeded["interview"]
                 )
@@ -329,7 +340,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
                 second = self.run_bootstrap(str(directory))
 
-                self.assertEqual(second.returncode, 0, second.stderr)
+                self.assert_outcome(second, python)
                 self.assertEqual(self.snapshot(), before)
                 self.assertRegex(second.stdout, kept)
 
@@ -346,7 +357,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
                 completed = self.run_bootstrap(str(directory))
 
-                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assert_outcome(completed, python)
                 self.assertEqual(foreign.read_text(encoding="utf-8"), "# my own rule\n")
                 if python == "available":
                     kept = re.compile(
@@ -381,7 +392,7 @@ class BootstrapLocalTests(unittest.TestCase):
 
                 completed = self.run_bootstrap(str(installed.parent.parent))
 
-                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assert_outcome(completed, "missing")
                 self.assertEqual(installed.read_bytes(), template.read_bytes())
 
     def test_rule_templates_are_validated_like_the_engine_before_any_write(
@@ -417,12 +428,12 @@ class BootstrapLocalTests(unittest.TestCase):
                 if python == "missing":
                     self.stub_python_away()
                 first = self.run_bootstrap()
-                self.assertEqual(first.returncode, 0, first.stderr)
+                self.assert_outcome(first, python)
                 before = self.snapshot()
 
                 second = self.run_bootstrap()
 
-                self.assertEqual(second.returncode, 0, second.stderr)
+                self.assert_outcome(second, python)
                 self.assertEqual(self.snapshot(), before)
                 if python == "available":
                     self.assertIn("Sync complete: 0 updated,", second.stdout)
