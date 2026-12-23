@@ -588,8 +588,10 @@ class RuleContentTests(unittest.TestCase):
         for adapter in ("CLAUDE.md", ".agents/host-templates/codex-AGENTS.md"):
             row = next(line for line in (ROOT / adapter).read_text().splitlines()
                        if line.startswith("| first write"))
-            for trigger in ("privilege elevation even for a read", "a runtime denial",
-                            "an approval request"):
+            for trigger in ("privilege elevation even for a read",
+                            "stopping a process that is not yours",
+                            "sending private data out", "spending money",
+                            "a runtime denial", "an approval request"):
                 self.assertIn(trigger, row, adapter)
 
     def test_deciding_confirms_improvements_and_keeps_cited_runs(self) -> None:

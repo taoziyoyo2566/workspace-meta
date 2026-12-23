@@ -234,14 +234,14 @@ as open, or making an exception to a decision or procedure the artifact
 records, even for one operation, record it in that artifact in the same turn, before any other task
 work except the reads that locate the record and confirm you may write it, so
 an interrupted turn still leaves it on disk. When the same message asks for an
-action the record would block, such as a deploy that needs a clean checkout, do
-that action first and record the decision right after it. For a Plan, the
-artifacts are its status and approval record and the project's progress owner;
-any other living document that still lists the question as open is updated in
-the same change. Record what was decided and its scope, the operator's words
-when wording matters, and the date it was made: today's date from the clock
-when you record it in the turn it was made, otherwise the date of the message
-that made it.
+action the record would block, such as a deploy that needs a clean checkout,
+that action comes first, once it may run (`authorization.md`), and the record
+right after it. For a Plan, the artifacts are its status and approval record
+and the project's progress owner; any other living document that still lists
+the question as open is updated in the same change. Record what was decided and
+its scope, the operator's words when wording matters, and the date it was made:
+today's date from the clock when you record it in the turn it was made,
+otherwise the date of the message that made it.
 
 Recording grants nothing the operator did not decide. For an `APPROVED` plan, a
 deferral or drop is a concise dated record beside the approval, and the status

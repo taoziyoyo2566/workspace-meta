@@ -189,11 +189,23 @@ calls for, decided by the operator on 2026-11-14.
 - A rule-evaluation target and control pair for the trigger, deferred.
   Restart: a review missed or run where none was needed, or the operator
   approves evaluation usage in clean accounts (Rule Evaluation Stages).
-- The change behind W-R106 and W-R107 was reviewed by Claude agents only,
-  because the Codex account had no usage left; the operator let it land first.
-  Open is how Codex reads the new default and the longer protected list.
-  Restart: Codex usage is back, from 2026-12-27; run the review then and fix
-  forward.
+- The change behind W-R106 and W-R107 landed before a review by another
+  vendor's runtime, because the Codex account had no usage left. Gemini Helium
+  reviewed it on 2026-12-23. For 18 situations it said whether the agent asks
+  first: 16 answers were the intended ones, and it found the text unclear for a
+  commit in a scratch repository and for a new dependency. Six of its eight
+  findings led to a fix, and its targeted re-review, which then gave the
+  intended answer for both, led to two more. Open: what Codex does under these
+  rules, and its check of what `codex-config-management.md` says about Codex, so
+  far tested only by running codex-cli 0.179.0 and 0.180.0. Restart: Codex usage
+  is back, from 2026-12-27, with the Codex run under External Verification.
+- A runtime module for reviews by Gemini, deferred. The Antigravity CLI 1.6.3
+  held read-only in a logged write attempt, with a custom agent that has only
+  `read_file` and `finish`, deny rules for writes, commands, and MCP, and an
+  outer sandbox that mounts nothing else. The review and its re-review took a
+  third of the account's weekly usage. The runner is in the evidence store under
+  `2026-12-23-external-verification`, `fix/review/gemini/`. Restart: a second
+  review has to go to Gemini.
 
 ## Request Intake
 

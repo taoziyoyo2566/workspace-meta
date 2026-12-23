@@ -86,19 +86,19 @@ it could have a mutating mode.
 
 The user must approve the named operation after seeing its brief
 (Protected-Action Request Brief), before the agent runs any of these; only a
-recorded standing grant (Standing Grants) stands in for that approval. A
-request such as "fix it and push" asks for the work and the brief; it is not
-yet the approval:
+recorded standing grant (Standing Grants), or an exception that a Git module
+states, stands in for that approval. A request such as "fix it and push" asks
+for the work and the brief; it is not yet the approval:
 
 - Git staging, publication, history/ref/worktree mutation, integration, or
-  cleanup, as refined by the applicable Git module. The Git modules do not
-  apply to work that stays inside a scratch repository the agent made. A push
-  leaves it, and so does a commit in a copy of a linked worktree, whose `.git`
-  file still points to the original repository;
+  cleanup, as refined by the applicable Git module. Work that stays inside a
+  scratch repository the agent made is not protected, and the Git modules do
+  not apply to it. A push leaves it, and so does a commit in a copy of a linked
+  worktree, whose `.git` file still points to the original repository;
 - remote API writes, deployments, or external-resource mutation;
 - writes outside configured writable roots, other than the agent's own
-  scratch, evidence, and memory files, a running plan, and this host's
-  environment registry;
+  scratch, evidence, and memory files, its own account's package caches, a
+  running plan, and this host's environment registry;
 - deleting or overwriting data or work the agent did not create, beyond known
   in-scope files, or stopping a process it did not start;
 - sending private data to an outside service the operator does not already use
@@ -181,9 +181,9 @@ the brief before the agent executes the operation or asks the user to run it.
 Under a recorded standing grant the brief says what runs instead of asking
 (Standing Grants).
 
-This brief is not required for ordinary read-only work or already-authorized,
-in-scope working-tree edits; do not turn it into a repeated conversational
-prompt for routine safe operations.
+This brief is not required for ordinary read-only work, already-authorized,
+in-scope working-tree edits, or an exception that a Git module states; do not
+turn it into a repeated conversational prompt for routine safe operations.
 
 ## Standing Grants
 

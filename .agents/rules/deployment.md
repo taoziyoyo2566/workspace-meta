@@ -101,12 +101,12 @@ test, preview, drill, or migration. A throwaway container or test server is not
 a deployment: only the agent's own host can reach it, it holds no real user
 data, and the agent stops and removes it before the task ends.
 
-- Before it starts, the Plan step that needs it, or the brief when no Plan
-  covers it, names its purpose, place, what it holds, its owner, and its end
-  condition.
+- Before a temporary deployment starts, the Plan step that needs it, or the
+  brief when no Plan covers it, names its purpose, place, what it holds, its
+  owner, and its end condition.
 - The exact commit and whether it is pushed go into the brief and the
   project's deployment record, not into a frozen Plan.
-- It ends in one of two ways:
+- A temporary deployment ends in one of two ways:
   - the change reaches the main branch by a route the project permits, and
     what ran stays identifiable; the merge mode is the project's;
   - or the instance is removed.
