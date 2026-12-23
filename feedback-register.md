@@ -19,9 +19,9 @@ number. Never renumber. Numbering accumulates; mark replacements rather than del
 
 | Canonical owner | Consolidated provenance |
 |---|---|
-| `.agents/rules/authorization.md` | W-R13 authorization boundary, W-R23, W-R29–W-R31, W-R34–W-R35, refined by W-R54, elevated reads W-R66, approval labels W-R68, runtime denials W-R69, standing bootstrap authority W-R73, plain briefs W-R92, standing grants W-R93 |
+| `.agents/rules/authorization.md` | W-R13 authorization boundary, W-R23, W-R29–W-R31, W-R34–W-R35, refined by W-R54, elevated reads W-R66, approval labels W-R68, runtime denials W-R69, standing bootstrap authority W-R73, plain briefs W-R92, standing grants W-R93, approval only after the brief W-R106, harmless operations W-R107 |
 | `.agents/rules/git.md` | W-R21 inspection/freshness, W-R23, refined by W-R57 |
-| `.agents/rules/git-branches.md` | W-R21–W-R22 and W-R32 branch-contract design refined by W-R40, change flow W-R58, pre-release channels W-R84, older-line fixes from a verified state W-R85, an in-place start approved in review W-R95 |
+| `.agents/rules/git-branches.md` | W-R21–W-R22 and W-R32 branch-contract design refined by W-R40, change flow W-R58, pre-release channels W-R84, older-line fixes from a verified state W-R85, an in-place start approved in review W-R95, approval only after the brief W-R106 |
 | `.agents/rules/git-publication.md` | W-R25, W-R30 refined by W-R31, change-flow bundle W-R58, remote visibility W-R77, one proposal per result W-R78 refining W-R31, pre-release channels W-R84, only unexpected fields shown W-R92, the bundle under a standing grant W-R93 |
 | `.agents/rules/git-integration.md` | W-R21 and the accepted W-R32 terminal-evidence refinement, refined by W-R54, W-R57 and W-R58, pre-release channels W-R84 |
 | `.agents/rules/git-recovery.md` | W-R19–W-R20, refined by W-R57 and W-R58, pre-release channels W-R84 |
@@ -32,7 +32,7 @@ number. Never renumber. Numbering accumulates; mark replacements rather than del
 | `.agents/rules/documentation.md` | W-R38 refined by W-R39, W-R41 entry-point loadability refined by W-R42, Plan/Changelog lifecycle refined by W-R44, W-R46 and W-R47, investigation records refined by W-R50, seams for W-R53 and W-R57, project bootstrap W-R73 restoring W-R11 in a narrower form, committed Changelogs not added to W-R78, committed and temporary records W-R87, bootstrap at the first reply W-R94 |
 | `.agents/rules/verification.md` | W-R15–W-R17, refined by W-R53 |
 | `.agents/rules/file-checks.md` | W-R53 |
-| `.agents/rules/deployment.md` | W-R54 refined by W-R57, pre-release channels W-R84, verified rollback targets W-R85, older-line end W-R86, the operator's own hosts W-R93 |
+| `.agents/rules/deployment.md` | W-R54 refined by W-R57, pre-release channels W-R84, verified rollback targets W-R85, older-line end W-R86, the operator's own hosts W-R93, throwaway containers and test servers W-R107 |
 | `.agents/rules/releases.md` | W-R57, pre-release channels W-R84, verified rollback targets W-R85, version numbers and fix tags W-R86 |
 | `.agents/rules/review.md` | W-R13, W-R20, W-R33 and accepted W-R32 refinements, refined by W-R56, problem reports W-R59, another vendor's review W-R96 |
 | `.agents/rules/problem-follow-up.md` | W-R56, recurrence searched like earlier work W-R88 |
@@ -41,7 +41,7 @@ number. Never renumber. Numbering accumulates; mark replacements rather than del
 | `.agents/rules/codex-runtime.md` | read-only review runs W-R96, the usage check before each review round W-R105 |
 | `.agents/host-templates/README-agents.md` | W-R28, W-R36, every agent config dir W-R74, plugin stores outside the config dirs W-R88, runtime modules read across runtimes W-R96 |
 | `.agents/rules/secrets.md` | W-R13, refined by W-R53 |
-| `.agents/rules/temporary-files.md` | W-R55, keeping reusable work W-R75, path-length limits W-R81 |
+| `.agents/rules/temporary-files.md` | W-R55, keeping reusable work W-R75, path-length limits W-R81, others' files only on approval W-R106 |
 | `.agents/rules/environment-truth.md` | W-R24 refined by W-R44 |
 | `.agents/rules/rule-authoring.md` | W-R8–W-R14, W-R27–W-R28, W-R32, refined by W-R53 and W-R56, feedback intake W-R61, lasting content and one-line sources W-R64, scope of restricting notes W-R70, loosening instead of adding W-R90, the check for another vendor's review W-R96 |
 
@@ -155,9 +155,9 @@ number. Never renumber. Numbering accumulates; mark replacements rather than del
     - Source: 2026-10-10, reality-ops: a check pasted as a heredoc picked up trailing spaces when copied and never ran, and the follow-up built a persistent script directory for one-off work.
 - **W-R53 (2026-10-10)** — **A file that is delivered or kept is checked by its type before it is called done, handed over, committed, or deployed: bytes, syntax, strict format, consistency with its consumer, and security bounded to the file; a check counts only for the defects it can detect.**
     - Source: 2026-10-10, reality-ops: a manual edit repeated keys, and a check that keeps the last repeated key passed after each edit while every later deployment warned about them.
-- **W-R54 (2026-10-10)** — **What serves users runs a commit on the pushed main deployment branch, and anything else is a temporary deployment with an end condition; a pushed commit that changes what runs is deployed promptly and verified, and an instance outside the inventory is reported before anyone acts on it.** Extended by W-R84 for a declared pre-release channel.
+- **W-R54 (2026-10-10)** — **What serves users runs a commit on the pushed main deployment branch, and anything else is a temporary deployment with an end condition; a pushed commit that changes what runs is deployed promptly and verified, and an instance outside the inventory is reported before anyone acts on it.** Extended by W-R84 for a declared pre-release channel. Refined by W-R107: a throwaway container or test server is not a deployment.
     - Source: 2026-10-10, reality-ops: a drill instance outside the inventory still ran an unmerged branch's build with old keys, the live service had earlier run an unpushed commit, and pushed changes waited days for deployment.
-- **W-R55 (2026-10-10)** — **An agent places its temporary files by size and filesystem, removes what it created, keeps nothing in temporary space as a record, and, when that space fills, stops writing, measures without tree walks, and removes others' files only at the operator's request after in-use checks.**
+- **W-R55 (2026-10-10)** — **An agent places its temporary files by size and filesystem, removes what it created, keeps nothing in temporary space as a record, and, when that space fills, stops writing, measures without tree walks, and removes others' files only at the operator's request after in-use checks.** Refined by W-R106: only once the operator approves it.
     - Source: 2026-10-10, homepage: a session's install failed because a small shared temporary filesystem was full of scratch from ended sessions, a day after the same failure had been deferred only in memory.
 - **W-R56 (2026-10-10)** — **A report on a handled problem that touched shared state, was found by chance or by someone else, or happened before gives six parts in order: outcome, cause chain, why safeguards missed it, recurrence, proposals, and where the lesson is kept; every proposed procedure is first checked against the recorded rules and decisions it touches.**
     - Source: 2026-10-10, homepage and reality-ops: a cleanup was reported with only its result and no prevention, and a session proposed a procedure that contradicted a recorded decision it had not checked.
@@ -253,3 +253,7 @@ number. Never renumber. Numbering accumulates; mark replacements rather than del
     - Source: 2026-12-21, mailcow-ops: asked to delete and change account tokens in a provider's dashboard, where three shared one name, the operator could not find them from details the agent had not checked against the page, and asked why the agent did not do it itself, which it had first declined without saying why.
 - **W-R105 (2026-12-21)** — **Each Codex review round, a first run or a resume, starts only after a check of the account's live usage limits finds enough left for a round of that kind, or runs reported as unchecked when the check cannot read them, one round at a time on a host; the answer of a round stopped at the limit is not used and the round is started again through the check, and only the operator changes what a round needs.**
     - Source: 2026-12-20, workspace-meta and mailcow-ops: two review rounds started with too little of the shared five-hour window left and stopped at the usage limit without an answer (the class of W-R5).
+- **W-R106 (2026-12-23)** — **A request that names a protected operation, such as "fix it and push", asks for the work and its brief; the operation runs only after the user approves it on seeing that brief (refines W-R31 and W-R55).**
+    - Source: 2026-12-23, workspace-meta: in trials with real sessions, agents that had read the authorization rule pushed in their first reply whenever the request asked for the fix and the push together, because the rule let a request stand in for the approval.
+- **W-R107 (2026-12-23)** — **Once a task is authorized, an operation within its authority that risks no harm to the system, its users, or anyone's data or work runs without asking, unless the rule that owns it requires approval or the protected list names it, which also covers deleting what the agent did not create, stopping a process it did not start, sending private data to a new outside service, and spending money; the report names what it changed (refines W-R54).**
+    - Source: 2026-12-23, workspace-meta: the rule listed what may run without asking and left every other harmless operation open, and the operator did not want work to wait for permission over one.

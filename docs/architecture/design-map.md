@@ -42,8 +42,8 @@ Related maps, not copied here:
 
 | What you notice | Domain |
 |---|---|
-| The agent asks to confirm a read, a search, or an in-scope edit | [Authorization](#authorization) |
-| A protected command is offered or run without its target, effect, and risk | [Authorization](#authorization) |
+| The agent asks to confirm a read, a search, an in-scope edit, or another harmless operation | [Authorization](#authorization) |
+| A protected command is offered or run without its target, effect, and risk, or runs at once because the request named it | [Authorization](#authorization) |
 | A permission prompt or auto-mode pass is treated as approval to commit, push, or deploy | [Authorization](#authorization), [Publication](#publication) |
 | A brief or commit proposal is so long that the operator asks what it does | [Authorization](#authorization), [Publication](#publication) |
 | A secret value appears in chat, a plan, or a diff, or remediation starts right after discovery | [Secrets](#secrets) |
@@ -132,8 +132,9 @@ brief before it is proposed, run, or handed to the operator.
   `~/.codex/rules/*.rules`). Nothing checks that a brief was given.
 - **Project may add**: live and external targets, risk fields, per-run or
   standing approval.
-- **Symptoms**: confirmations for routine reads or in-scope edits; a protected
-  command with no brief; a permission prompt taken as approval; an approval
+- **Symptoms**: confirmations for routine reads, in-scope edits, or other
+  harmless operations; a protected command with no brief, or run because the
+  request named it; a permission prompt taken as approval; an approval
   stretched to a retry, another target, or a follow-up operation; a read run
   with `sudo` or as another account without asking; a denied command retried
   by another route; approval targets labelled with names that already meant
@@ -903,7 +904,8 @@ target is rendered and parsed before the first write.
   write, idempotence).
 - **Project may add**: nothing; project settings belong to the project layer.
 - **Symptoms**: one config dir lacking a surface another has; drift that a
-  second `make sync` does not clear; a field outside the managed set changed;
+  second `make sync` does not clear; a field outside the managed set changed; a
+  setting that Codex saved gone after a sync;
   a status line owned by another tool replaced or treated as an error.
 
 ### SessionStart Evaluator

@@ -217,8 +217,11 @@ repository.
    yourself. Do steps 1 and 2 for each further Claude account too.
 3. In `~/.codex/AGENTS.md` and `~/.codex/config.toml`, delete everything from
    the line with `BEGIN workspace-meta managed` to the line with
-   `END workspace-meta managed`. In `config.toml`, `persistence`, `max_bytes`,
-   and `status_line` stay behind; delete them if you do not want them.
+   `END workspace-meta managed`. Keep any other table you find between them,
+   such as `[mcp_servers.…]`: Codex could save its own settings there under an
+   earlier version. In `config.toml`, `persistence`, `max_bytes`, and
+   `status_line` stay behind; delete them if you do not want them. If you had
+   switched history off, set `persistence = "none"` again.
 4. Move your projects out of `~/workspace/projects`. Then delete `~/workspace`,
    `~/.cache/workspace-meta`, and, if it exists,
    `~/.local/share/workspace-meta`, where agents keep evidence of their work.

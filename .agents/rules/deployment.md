@@ -97,7 +97,9 @@ a rollback are excluded (Deploying An Older Release).
 
 A deployment other than a declared pre-release channel's is temporary when its
 source is not on the pushed main branch, or when the instance exists for a
-test, preview, drill, or migration.
+test, preview, drill, or migration. A throwaway container or test server is not
+a deployment: only the agent's own host can reach it, it holds no real user
+data, and the agent stops and removes it before the task ends.
 
 - Before it starts, the Plan step that needs it, or the brief when no Plan
   covers it, names its purpose, place, what it holds, its owner, and its end

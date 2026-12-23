@@ -6,5 +6,4 @@ matcher = "startup|resume"
 type = "command"
 command = '''__WORKSPACE_META_STATUS_COMMAND__'''
 timeout = 20
-statusMessage = "Checking workspace-meta status"
-# END workspace-meta managed Codex hooks
+statusMessage = "Checking workspace-meta status" # END workspace-meta managed Codex hooks

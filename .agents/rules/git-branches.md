@@ -140,16 +140,16 @@ checkout. Do not reuse, move, remove, or silently switch a worktree, and do not
 carry dirty changes unless the reviewed task is specifically preserving those
 changes on the new branch.
 
-An in-place branch action is allowed when the user explicitly requests it or
-approves it in a review that states the exact checkout/ref change and
-dirty-state treatment, such as a change-flow bundle whose first step starts the
-change's branch in place; the review also says that other sessions in the same
-checkout see the switch. A standing grant does not cover it.
+An in-place branch action is allowed when the user approves it in a review
+that states the exact checkout/ref change and dirty-state treatment, such as a
+change-flow bundle whose first step starts the change's branch in place; the
+review also says that other sessions in the same checkout see the switch. A
+standing grant does not cover it.
 Afterward, verify both the branch/ref result and content non-interference.
 
 ## Stash
 
 Never auto-stash or use `--autostash`. Stash push/apply/pop/drop/clear requires
-a direct request or separately reviewed action identifying affected paths,
-tracked/untracked/ignored inclusion, message/identity, and restore/removal
-effect. Do not use a stash as undocumented task storage.
+a separately reviewed action identifying affected paths, tracked/untracked/
+ignored inclusion, message/identity, and restore/removal effect. Do not use a
+stash as undocumented task storage.

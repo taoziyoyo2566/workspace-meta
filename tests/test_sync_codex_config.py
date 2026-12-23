@@ -26,6 +26,44 @@ SYNC = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SYNC)
 
 
+# The three hooks as workspace-meta installed them for Codex before it had a
+# marked block; the Claude ones began alike and printed JSON.
+LEGACY_HOOK_COMMANDS = (
+    'behind=$(git -C "$HOME/workspace" fetch origin --quiet 2>/dev/null && '
+    'git -C "$HOME/workspace" rev-list --count HEAD..origin/main 2>/dev/null); '
+    'if [ -n "$behind" ] && [ "$behind" -gt 0 ]; then printf "workspace-meta: '
+    'governance rule layer is %s commit(s) behind origin/main. Run: git -C '
+    '~/workspace pull\\n" "$behind"; fi',
+    'out=$(bash "$HOME/workspace/scripts/env_probe.sh" --check 2>&1) || printf '
+    '"%s — run: make -C ~/workspace env-probe (rule: '
+    '~/workspace/.agents/rules/environment-truth.md)\\n" "$out"',
+    'wm="$HOME/workspace"; d=$(git -C "$wm" status --porcelain 2>/dev/null); '
+    'a=$(git -C "$wm" rev-list --count origin/main..HEAD 2>/dev/null); m=""; '
+    '[ -n "$d" ] && m="uncommitted governance changes"; if [ -n "$a" ] && '
+    '[ "$a" -gt 0 ]; then [ -n "$m" ] && m="$m + "; m="${m}${a} unpushed '
+    'commit(s)"; fi; [ -n "$m" ] && printf "workspace-meta: %s. Commit+push to '
+    'sync (git -C ~/workspace status)\\n" "$m"',
+)
+# Hooks of a user's own that name the same script or use the same words.
+LOOKALIKE_HOOK_COMMANDS = (
+    "echo 'You have unpushed commits in ~/notes'",
+    "~/dotfiles/env_probe.sh --quiet",
+    "~/bin/remind.sh 'workspace-meta: governance rule layer'",
+)
+# What Codex saves in its config file, as it writes it.
+CODEX_SAVED_TABLES = (
+    # A pasted line separator, which only looks like a new line. Right below the
+    # managed hook, a wrong split makes its second half a value of that hook.
+    "# my own check\u2028not a value\n"
+    '[[hooks.PreToolUse]]\nmatcher = "Bash"\n\n'
+    '[[hooks.PreToolUse.hooks]]\ntype = "command"\ncommand = "~/bin/check.sh"\n\n'
+    '[mcp_servers.docs]\ncommand = "docs-mcp"\n\n'
+    '[mcp_servers.docs.env]\nTOKEN = "abc"\n\n'
+    '[projects."/home/u/proj"]\ntrust_level = "trusted"\n\n'
+    "[features]\ngoals = true\n"
+)
+
+
 class CodexConfigSyncTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -234,6 +272,45 @@ class CodexConfigSyncTests(unittest.TestCase):
     def install_current_managed_state(self) -> None:
         completed = self.sync_cli()
         self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    @staticmethod
+    def codex_saves(config: Path, tables: str) -> None:
+        # Codex's TOML writer adds a table after the last one, which is before
+        # any comment that ends the file.
+        lines = config.read_text().splitlines(keepends=True)
+        end = len(lines)
+        while end and (not lines[end - 1].strip() or lines[end - 1].startswith("#")):
+            end -= 1
+        config.write_text("".join((*lines[:end], "\n", tables, *lines[end:])))
+
+    def install_with_closing_marker_on_its_own_line(self) -> Path:
+        # The earlier layout of the block, below [history] and [tui] of the
+        # user's own, so that its closing marker ends the file.
+        config = self.codex_home / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text('[history]\n\n[tui]\nnotifications = true\n')
+        self.install_current_managed_state()
+        self.put_closing_marker_on_its_own_line(config)
+        self.assertTrue(config.read_text().endswith(f"\n{SYNC.HOOKS_END}\n"))
+        return config
+
+    def put_closing_marker_on_its_own_line(self, config: Path) -> None:
+        text = config.read_text()
+        self.assertEqual(text.count(f" {SYNC.HOOKS_END}"), 1)
+        config.write_text(text.replace(f" {SYNC.HOOKS_END}", f"\n{SYNC.HOOKS_END}"))
+
+    @staticmethod
+    def marked_block(text: str) -> str:
+        return text[text.index(SYNC.HOOKS_BEGIN) : text.index(SYNC.HOOKS_END)]
+
+    @staticmethod
+    def other_owners_values(text: str) -> dict:
+        parsed = tomllib.loads(text)
+        groups = parsed.get("hooks", {}).get("SessionStart", [])
+        parsed.get("hooks", {})["SessionStart"] = [
+            group for group in groups if "workspace-meta-managed" not in str(group)
+        ]
+        return parsed
 
     def drift_status_line(self) -> None:
         config = self.codex_home / "config.toml"
@@ -1506,6 +1583,20 @@ class CodexConfigSyncTests(unittest.TestCase):
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertIn("Result: everything is already current.", second.stdout)
 
+    def test_preferences_add_to_a_file_without_a_final_newline(self) -> None:
+        self.install_current_managed_state()
+        config = self.codex_home / "config.toml"
+        text = config.read_text()
+        config.write_text(text[: text.index("status_line")] + "notifications = true")
+
+        applied = self.sync_cli()
+
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertEqual(
+            tomllib.loads(config.read_text())["tui"],
+            {"notifications": True, "status_line": self.expected_status_line},
+        )
+
     def test_preferences_add_to_implicit_parent_table(self) -> None:
         current = (
             "# generated UI state\n"
@@ -1696,24 +1787,352 @@ class CodexConfigSyncTests(unittest.TestCase):
         self.assertFalse(config.exists())
         self.assertEqual(settings.read_text(), "{}")
 
+    def test_settings_codex_saved_inside_the_markers_are_kept_and_moved_out(
+        self,
+    ) -> None:
+        config = self.install_with_closing_marker_on_its_own_line()
+        self.codex_saves(config, CODEX_SAVED_TABLES)
+        before = config.read_text()
+        self.assertIn("[mcp_servers.docs]", self.marked_block(before))
+
+        check = self.sync_cli("--check")
+        self.assertEqual(check.returncode, 1, check.stderr)
+        self.assertIn("managed boundary", check.stdout)
+        self.assertIn("mcp_servers.docs", check.stdout)
+        self.assertIn("hooks.PreToolUse", check.stdout)
+        self.assertNotIn("abc", check.stdout)
+        self.assertEqual(config.read_text(), before)
+
+        applied = self.sync_cli()
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertNotIn("/hooks", applied.stderr)
+        after = config.read_text()
+        self.assertEqual(
+            self.other_owners_values(after), self.other_owners_values(before)
+        )
+        self.assertNotIn("[mcp_servers", self.marked_block(after))
+        self.assertIn("# my own check\u2028not a value\n[[hooks.PreToolUse]]", after)
+
+        self.assertEqual(self.sync_cli("--check").returncode, 0)
+        self.assertEqual(self.sync_cli().returncode, 0)
+        self.assertEqual(config.read_text(), after)
+
+    def test_an_update_of_the_hook_keeps_settings_inside_the_markers(self) -> None:
+        config = self.install_with_closing_marker_on_its_own_line()
+        self.codex_saves(config, CODEX_SAVED_TABLES)
+        before = config.read_text()
+        self.status_script = Path(self.temp_dir.name) / "workspace_status.py"
+        self.status_script.write_text("# another version\n")
+
+        applied = self.sync_cli("--interactive", "y\n")
+
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertIn("review and trust it with /hooks", applied.stderr)
+        after = config.read_text()
+        self.assertEqual(
+            self.other_owners_values(after), self.other_owners_values(before)
+        )
+        self.assertNotEqual(self.marked_block(after), self.marked_block(before))
+
+    def test_codex_saves_outside_the_installed_markers(self) -> None:
+        config = self.codex_home / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text('[history]\n\n[tui]\nnotifications = true\n')
+        self.install_current_managed_state()
+
+        self.codex_saves(
+            config,
+            f'{CODEX_SAVED_TABLES}\n[hooks.state."config.toml:session_start:0:0"]\n'
+            'trusted_hash = "sha256:test"\n',
+        )
+
+        saved = config.read_text()
+        self.assertLess(saved.index(SYNC.HOOKS_END), saved.index("[mcp_servers.docs]"))
+        check = self.sync_cli("--check")
+        self.assertEqual(check.returncode, 0, check.stdout)
+        self.assertEqual(self.sync_cli().returncode, 0)
+        self.assertEqual(config.read_text(), saved)
+
+    def test_an_older_layout_converges_once_without_a_trust_warning(self) -> None:
+        config = self.install_with_closing_marker_on_its_own_line()
+        before = config.read_text()
+
+        check = self.sync_cli("--check")
+        self.assertEqual(check.returncode, 1, check.stderr)
+        self.assertIn("closing marker on a line of its own", check.stdout)
+        applied = self.sync_cli()
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertNotIn("/hooks", applied.stderr)
+
+        after = config.read_text()
+        self.assertNotEqual(after, before)
+        self.assertEqual(tomllib.loads(after), tomllib.loads(before))
+        self.assertEqual(self.sync_cli("--check").returncode, 0)
+
+    def test_text_around_a_current_block_is_left_alone(self) -> None:
+        self.install_current_managed_state()
+        spaced = {}
+        for name, after in (
+            ("config.toml", "[features]\ngoals = true\n"),
+            ("AGENTS.md", "    indented = code\n"),
+        ):
+            path = self.codex_home / name
+            spaced[path] = f"# mine\n\n\n\n{path.read_text()}\n\n\n{after}\n\n\n"
+            path.write_text(spaced[path])
+
+        check = self.sync_cli("--check")
+        self.assertEqual(check.returncode, 0, check.stdout)
+        self.assertEqual(self.sync_cli().returncode, 0)
+        self.assertEqual({path: path.read_text() for path in spaced}, spaced)
+
+    def test_first_install_into_files_that_hold_only_a_newline(self) -> None:
+        self.codex_home.mkdir(parents=True)
+        for name in ("AGENTS.md", "config.toml"):
+            (self.codex_home / name).write_text("\n")
+
+        applied = self.sync_cli()
+
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertEqual(self.sync_cli("--check").returncode, 0)
+
+    def test_an_agents_update_keeps_the_indentation_below_the_block(self) -> None:
+        self.install_current_managed_state()
+        agents = self.codex_home / "AGENTS.md"
+        agents.write_text(
+            agents.read_text().replace(SYNC.AGENTS_END, f"old line\n{SYNC.AGENTS_END}")
+            + "\n    indented = code\n"
+        )
+
+        self.install_current_managed_state()
+
+        self.assertTrue(
+            agents.read_text().endswith(
+                f"{SYNC.AGENTS_END}\n\n    indented = code\n"
+            )
+        )
+
+    def test_a_users_copy_of_the_hook_outside_the_markers_is_kept(self) -> None:
+        config = self.install_with_closing_marker_on_its_own_line()
+        text = config.read_text()
+        copy = self.marked_block(text).removeprefix(f"{SYNC.HOOKS_BEGIN}\n")
+        above, below = (
+            copy.replace('"startup|resume"', f'"{matcher}"')
+            for matcher in ("clear", "compact")
+        )
+        config.write_text(f"{above}\n{text}\n{below}")
+
+        applied = self.sync_cli()
+
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        groups = tomllib.loads(config.read_text())["hooks"]["SessionStart"]
+        self.assertEqual(
+            [group["matcher"] for group in groups],
+            ["clear", "startup|resume", "compact"],
+        )
+
+    def test_a_value_below_the_closing_marker_is_not_removed(self) -> None:
+        config = self.install_with_closing_marker_on_its_own_line()
+        config.write_text(f'{config.read_text()}model = "mine"\n')
+
+        SYNC.sync_hooks(self.hooks_template, config, self.status_script)
+
+        self.assertIn('\nmodel = "mine"\n', config.read_text())
+
+    def test_reads_a_bracketed_line_inside_an_array_as_a_value(self) -> None:
+        config = self.codex_home / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(
+            '[tui]\npairs = [\n  ["a", "b"],\n  ["c"]\n]\n'
+            'status_line = ["model"]\n\n'
+            '[[hooks.SessionStart]]\nnested = [\n  ["x"]\n]\n\n'
+            '[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "mine"\n'
+        )
+
+        applied = self.sync_cli()
+
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        parsed = tomllib.loads(config.read_text())
+        self.assertEqual(parsed["tui"]["pairs"], [["a", "b"], ["c"]])
+        self.assertEqual(parsed["tui"]["status_line"], self.expected_status_line)
+        self.assertEqual(parsed["hooks"]["SessionStart"][0]["nested"], [["x"]])
+
+    def test_root_preferences_stay_outside_a_block_that_comes_first(self) -> None:
+        config = self.codex_home / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(
+            '[hooks.state."x"]\nenabled = true\n\n[tui.notices]\nseen = 1\n'
+        )
+
+        applied = self.sync_cli()
+
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        text = config.read_text()
+        self.assertLess(text.index("tui.status_line"), text.index(SYNC.HOOKS_BEGIN))
+        self.assertEqual(self.sync_cli("--check").returncode, 0)
+        self.assertEqual(self.sync_cli().returncode, 0)
+        self.assertEqual(config.read_text(), text)
+
+    def test_what_stood_before_the_hook_inside_the_markers_stays_before_it(
+        self,
+    ) -> None:
+        # Codex keys its hook trust by the position of a SessionStart group.
+        config = self.install_with_closing_marker_on_its_own_line()
+        own_group = (
+            '[[hooks.SessionStart]]\n[[hooks.SessionStart.hooks]]\n'
+            'type = "command"\ncommand = "~/bin/greet.sh"\n\n'
+        )
+        config.write_text(
+            config.read_text().replace(
+                f"{SYNC.HOOKS_BEGIN}\n", f"{SYNC.HOOKS_BEGIN}\n{own_group}"
+            )
+        )
+
+        self.install_current_managed_state()
+
+        after = config.read_text()
+        self.assertLess(after.index("greet.sh"), after.index(SYNC.HOOKS_BEGIN))
+        groups = tomllib.loads(after)["hooks"]["SessionStart"]
+        self.assertEqual(groups[0]["hooks"][0]["command"], "~/bin/greet.sh")
+        self.assertIn(SYNC.MANAGED_HOOK_MARKER, groups[1]["hooks"][0]["command"])
+
+    def test_refuses_a_user_handler_added_to_the_managed_group(self) -> None:
+        config = self.install_with_closing_marker_on_its_own_line()
+        self.codex_saves(
+            config,
+            '[[hooks.SessionStart.hooks]]\ntype = "prompt"\nprompt = "mine"\n',
+        )
+        before = config.read_text()
+
+        completed = self.sync_cli()
+
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn("split it manually", completed.stderr)
+        self.assertEqual(config.read_text(), before)
+
+    def test_an_edited_hook_inside_the_markers_does_not_stop_the_sync(self) -> None:
+        # Its command no longer says whose it is, so it stays as the user's own.
+        self.install_current_managed_state()
+        config = self.codex_home / "config.toml"
+        installed = config.read_text()
+        command = tomllib.loads(installed)["hooks"]["SessionStart"][0]["hooks"][0]
+        config.write_text(installed.replace(command["command"], "mine"))
+
+        applied = self.sync_cli()
+
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        groups = tomllib.loads(config.read_text())["hooks"]["SessionStart"]
+        self.assertEqual(
+            [group["hooks"][0]["command"] for group in groups],
+            ["mine", command["command"]],
+        )
+        self.assertEqual(self.sync_cli("--check").returncode, 0)
+
+    def test_a_handler_below_the_closing_marker_is_kept(self) -> None:
+        config = self.install_with_closing_marker_on_its_own_line()
+        handler = '[[hooks.SessionStart.hooks]]\ntype = "command"\ncommand = "mine"\n'
+        config.write_text(config.read_text() + handler)
+        before = tomllib.loads(config.read_text())
+
+        applied = self.sync_cli()
+
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertIn(handler, config.read_text())
+        self.assertEqual(tomllib.loads(config.read_text()), before)
+
+    def test_a_text_ending_in_a_quote_does_not_hide_the_hook_below_it(self) -> None:
+        # TOML allows up to two quotes before the closing three, and Codex
+        # writes such texts for a shell command.
+        config = self.install_with_closing_marker_on_its_own_line()
+        installed = config.read_text()
+        for command in (
+            '"""exec node --root "$HOME""""',
+            '"""printf """""',
+            "'''osascript -e 'beep''''",
+            "'''printf '''''",
+        ):
+            with self.subTest(command=command):
+                config.write_text(
+                    f"[mcp_servers.docs]\ncommand = {command}\n\n{installed}"
+                )
+                before = tomllib.loads(config.read_text())
+
+                applied = self.sync_cli()
+
+                self.assertEqual(applied.returncode, 0, applied.stderr)
+                self.assertEqual(tomllib.loads(config.read_text()), before)
+                self.assertEqual(self.sync_cli("--check").returncode, 0)
+
+    def test_installs_beside_an_empty_hooks_table(self) -> None:
+        config = self.codex_home / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text("[hooks]\n# [[hooks.PreToolUse]]\n")
+
+        SYNC.sync_hooks(self.hooks_template, config, self.status_script)
+
+        self.assertIn("\n# [[hooks.PreToolUse]]\n", config.read_text())
+        self.assertEqual(list(tomllib.loads(config.read_text())["hooks"]), ["SessionStart"])
+
+    def test_refuses_a_hook_update_that_would_drop_a_setting(self) -> None:
+        config = self.install_with_closing_marker_on_its_own_line()
+        self.codex_saves(config, CODEX_SAVED_TABLES)
+        before = config.read_text()
+
+        drop_the_rest = mock.patch.object(
+            SYNC,
+            "replace_hook_managed_block",
+            side_effect=lambda current, managed: (
+                current[: current.index(SYNC.HOOKS_BEGIN)] + managed,
+                (),
+            ),
+        )
+        with drop_the_rest, self.assertRaisesRegex(SYNC.SyncError, "does not own"):
+            SYNC.sync_hooks(self.hooks_template, config, self.status_script)
+
+        self.assertEqual(config.read_text(), before)
+
+    def test_refuses_markers_that_do_not_form_one_block(self) -> None:
+        for name, begin, end in (
+            ("AGENTS.md", SYNC.AGENTS_BEGIN, SYNC.AGENTS_END),
+            ("config.toml", SYNC.HOOKS_BEGIN, SYNC.HOOKS_END),
+        ):
+            for shape, lines in (
+                ("reversed", (end, begin)),
+                ("two blocks", (begin, end, begin, end)),
+                ("two starts", (begin, begin, end)),
+                ("two ends", (begin, end, end)),
+                ("no start", (end,)),
+                ("no end", (begin,)),
+            ):
+                with self.subTest(file=name, shape=shape):
+                    path = self.codex_home / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    original = "\n".join(lines) + "\n"
+                    path.write_text(original)
+
+                    completed = self.sync_cli()
+
+                    self.assertEqual(completed.returncode, 1)
+                    self.assertIn("managed block markers", completed.stderr)
+                    self.assertNotIn("Traceback", completed.stderr)
+                    self.assertEqual(path.read_text(), original)
+                    path.unlink()
+
     def test_preserves_codex_hook_state_when_codex_puts_it_inside_marker(self) -> None:
         config = self.codex_home / "config.toml"
         SYNC.sync_hooks(self.hooks_template, config, self.status_script)
-        current = config.read_text()
-        state = (
-            '[hooks.state]\n'
-            '[hooks.state."host"]\n'
-            'trusted_hash = "sha256:test"\n'
+        self.put_closing_marker_on_its_own_line(config)
+        self.codex_saves(
+            config,
+            '[hooks.state]\n[hooks.state."host"]\ntrusted_hash = "sha256:test"\n',
         )
-        config.write_text(current.replace(SYNC.HOOKS_END, f"{state}{SYNC.HOOKS_END}"))
 
         rendered = SYNC.render_hooks(self.hooks_template, config, self.status_script)
         self.assertFalse(rendered.definition_changed)
-        self.assertTrue(rendered.state_normalized)
+        self.assertIn("hooks.state", rendered.boundary_drift[0].current)
         action = SYNC.sync_hooks(self.hooks_template, config, self.status_script)
         result = config.read_text()
 
-        self.assertEqual(action, "normalized Codex hook state")
+        self.assertEqual(action, "moved other settings out of the managed block")
         self.assertLess(result.index(SYNC.HOOKS_END), result.index("[hooks.state]"))
         parsed = tomllib.loads(result)
         self.assertEqual(parsed["hooks"]["state"]["host"]["trusted_hash"], "sha256:test")
@@ -1725,21 +2144,21 @@ class CodexConfigSyncTests(unittest.TestCase):
     def test_warns_when_hook_definition_changes_with_preserved_state(self) -> None:
         config = self.codex_home / "config.toml"
         SYNC.sync_hooks(self.hooks_template, config, self.status_script)
-        current = config.read_text()
-        state = (
-            '[hooks.state]\n'
-            '[hooks.state."host"]\n'
-            'trusted_hash = "sha256:test"\n'
+        self.put_closing_marker_on_its_own_line(config)
+        self.codex_saves(
+            config,
+            '[hooks.state]\n[hooks.state."host"]\ntrusted_hash = "sha256:test"\n',
         )
-        config.write_text(current.replace(SYNC.HOOKS_END, f"{state}{SYNC.HOOKS_END}"))
 
         changed_status = Path(self.temp_dir.name) / "workspace_status_changed.py"
         changed_status.write_text(self.status_script.read_text() + "\n# changed\n")
         rendered = SYNC.render_hooks(self.hooks_template, config, changed_status)
 
         self.assertTrue(rendered.definition_changed)
-        self.assertTrue(rendered.state_normalized)
-        self.assertEqual(rendered.action, "updated; normalized Codex hook state")
+        self.assertIn("hooks.state", rendered.boundary_drift[0].current)
+        self.assertEqual(
+            rendered.action, "updated; moved other settings out of the managed block"
+        )
 
         agents = self.codex_home / "AGENTS.md"
         settings = self.codex_home.parent / ".claude" / "settings.json"
@@ -1927,6 +2346,52 @@ class CodexConfigSyncTests(unittest.TestCase):
         self.assertIn("material change", normalized)
         self.assertIn("ordinary read-only work", normalized)
         self.assertIn("already-authorized, in-scope working-tree edits", normalized)
+
+    def test_a_request_is_not_the_approval_and_harmless_work_does_not_wait(
+        self,
+    ) -> None:
+        # A request that names a protected operation still gets its brief
+        # (W-R106); harmless work outside the protected list runs (W-R107).
+        text = (self.rules_dir / "authorization.md").read_text()
+        normalized = " ".join(text.split())
+        protected = normalized.split("## Protected Mutations", 1)[1]
+        self.assertIn(
+            "must approve the named operation after seeing its brief", protected
+        )
+        self.assertIn("it is not yet the approval", protected)
+        self.assertNotIn("request or approve", normalized)
+        branches = " ".join((self.rules_dir / "git-branches.md").read_text().split())
+        for approval in (
+            "An in-place branch action is allowed when the user approves it in a review",
+            "Stash push/apply/pop/drop/clear requires a separately reviewed action",
+        ):
+            self.assertIn(approval, branches)
+
+        unasked = normalized.split("## Protected Mutations", 1)[0]
+        self.assertIn(
+            "an operation within its authority (Request Semantics) that risks no harm "
+            "to the system, its users, or anyone's data or work runs without asking, "
+            "unless Protected Mutations names it or the rule that owns it requires "
+            "approval",
+            unasked,
+        )
+        for harm in (
+            "deleting or overwriting data or work the agent did not create",
+            "stopping a process it did not start",
+            "sending private data to an outside service",
+            "spending money beyond the session's own usage",
+        ):
+            self.assertIn(harm, protected)
+
+        feedback = (ROOT / "feedback-register.md").read_text()
+        owner_row = next(
+            line
+            for line in feedback.splitlines()
+            if line.startswith("| `.agents/rules/authorization.md`")
+        )
+        for entry in ("W-R106", "W-R107"):
+            self.assertEqual(feedback.count(f"- **{entry} ("), 1)
+            self.assertIn(entry, owner_row)
 
     def test_briefs_are_plain_and_probes_are_explained(self) -> None:
         # A brief states five things in plain lines and lists another field
@@ -3340,12 +3805,13 @@ class CodexConfigSyncTests(unittest.TestCase):
             'model = "host-model"\n\n'
             '[[hooks.SessionStart]]\nmatcher = "startup|resume"\n\n'
             '[[hooks.SessionStart.hooks]]\n'
-            "command = 'workspace-meta: governance rule layer'\n\n"
+            f"command = '{LEGACY_HOOK_COMMANDS[0]}'\n\n"
             '[[hooks.SessionStart.hooks]]\n'
-            "command = 'bash env_probe.sh'\n\n"
+            f"command = {json.dumps(LEGACY_HOOK_COMMANDS[1])}\n\n"
             '[[hooks.SessionStart]]\nmatcher = "startup|resume"\n\n'
             '[[hooks.SessionStart.hooks]]\n'
-            "command = 'check unpushed commit'\n\n"
+            f"command = '''{LEGACY_HOOK_COMMANDS[2]}'''\n\n"
+            "# what Codex trusts\n"
             '[hooks.state]\n\n'
             '[hooks.state."legacy"]\nenabled = true\n'
         )
@@ -3361,6 +3827,7 @@ class CodexConfigSyncTests(unittest.TestCase):
         self.assertEqual(len(parsed["hooks"]["SessionStart"][0]["hooks"]), 1)
         self.assertEqual(result.count(SYNC.HOOKS_BEGIN), 1)
         self.assertNotIn("workspace-meta: governance rule layer", result)
+        self.assertIn("# what Codex trusts\n", result)
 
         first_result = config.read_bytes()
         self.assertEqual(
@@ -3369,13 +3836,53 @@ class CodexConfigSyncTests(unittest.TestCase):
         )
         self.assertEqual(config.read_bytes(), first_result)
 
+    def test_keeps_a_users_hooks_that_resemble_the_old_ones(self) -> None:
+        config = self.codex_home / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text(
+            "\n".join(
+                "[[hooks.SessionStart]]\n[[hooks.SessionStart.hooks]]\n"
+                f'type = "command"\ncommand = {json.dumps(command)}\n'
+                for command in LOOKALIKE_HOOK_COMMANDS
+            )
+        )
+        settings = self.codex_home.parent / ".claude" / "settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(
+            json.dumps(
+                {
+                    "hooks": {
+                        "SessionStart": [
+                            {"hooks": [{"type": "command", "command": command}]}
+                            for command in LOOKALIKE_HOOK_COMMANDS
+                        ]
+                    }
+                }
+            )
+        )
+
+        applied = self.sync_cli()
+
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        for parsed in (
+            tomllib.loads(config.read_text()),
+            json.loads(settings.read_text()),
+        ):
+            commands = [
+                group["hooks"][0]["command"]
+                for group in parsed["hooks"]["SessionStart"]
+            ]
+            self.assertEqual(commands[:3], list(LOOKALIKE_HOOK_COMMANDS))
+            self.assertIn(SYNC.MANAGED_HOOK_MARKER, commands[3])
+            self.assertEqual(len(commands), 4)
+
     def test_refuses_mixed_legacy_and_user_hook_group(self) -> None:
         config = self.codex_home / "config.toml"
         config.parent.mkdir(parents=True)
         original = (
             '[[hooks.SessionStart]]\nmatcher = "startup|resume"\n\n'
             '[[hooks.SessionStart.hooks]]\n'
-            "command = 'workspace-meta: governance rule layer'\n\n"
+            f"command = '{LEGACY_HOOK_COMMANDS[0]}'\n\n"
             '[[hooks.SessionStart.hooks]]\n'
             "command = 'user-owned-hook'\n"
         )
@@ -3410,7 +3917,7 @@ class CodexConfigSyncTests(unittest.TestCase):
                                 "hooks": [
                                     {
                                         "type": "command",
-                                        "command": "workspace-meta: governance rule layer",
+                                        "command": LEGACY_HOOK_COMMANDS[0],
                                     }
                                 ]
                             },
@@ -3480,7 +3987,7 @@ class CodexConfigSyncTests(unittest.TestCase):
                             "hooks": [
                                 {
                                     "type": "command",
-                                    "command": "workspace-meta: governance rule layer",
+                                    "command": LEGACY_HOOK_COMMANDS[0],
                                 },
                                 {"type": "command", "command": "user-owned-hook"},
                             ]

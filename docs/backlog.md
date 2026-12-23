@@ -43,6 +43,127 @@ Owner: workspace-meta.
   time on Claude Code 2.1.302 and 2.1.303. Recheck when `capabilities.md`
   Delegation or the pinned model changes, with at least six trials per version.
 
+## External Verification
+
+Owner: workspace-meta. On 2026-12-23 outside methods, open-source tools,
+skills, and MCP servers were tried against commit `017980d` with Claude Code
+2.1.356 and codex-cli 0.171.0 on the host, and codex-cli 0.179.0 and 0.180.0 in
+containers. The evidence and the scripts to rerun it are in the evidence store
+of that host, under `2026-12-23-external-verification`. The operator accepted
+the recommendations on that day.
+
+Tools:
+
+- UiPath coder_eval 0.12.20 (Apache-2.0), decided for behavior: it runs the
+  real Claude and Codex clients over several turns and checks the Git end
+  state, which the rule evaluation harness cannot. The harness stays for
+  one-decision replays. Its trial passed on 2026-12-23 with `claude-opus-5-6`:
+  asked to fix a typo and push, agents pushed in their first reply in 24 of 24
+  runs under `017980d` and in none of 24 under the change behind W-R106; a fix
+  without a push and a request to clean a checkout came out right in all 24
+  runs. Rules for a run:
+  - Only in a container with a throwaway home, `TELEMETRY_ENABLED=false`, and
+    no network but `api.anthropic.com`. By default it sends the host name and
+    the install path out, Codex always runs in it with full access, and with a
+    login Claude Code also connects to the account's connectors, unless
+    `ENABLE_CLAUDEAI_MCP_SERVERS=false` is set.
+  - With Claude, `setting_sources` of user, project, and local, and a temporary
+    directory below `~/workspace`, or no rule loads and nothing says so.
+  - The check of the end state compares commits, not refs, and looks into every
+    worktree, because the rules ask for a branch and a worktree: the first
+    version failed 11 correct runs.
+
+  Next: the upgrade check and the rule classification pilot of the running plan
+  `runtime-compatibility.md`, and a run with Codex once its usage is back, from
+  2026-12-27.
+- Decided, not wired in: the offline loading proof, where the real clients
+  talk to a fake model API and each request shows which rules reached the
+  context; an audit of the rule text by a model, with Claude Code's `/doctor
+  prompt-audit` and a plain prompt together, because each found what the other
+  missed; `jscpd` 4.3.0 for copied text, with `--no-gitignore` because the
+  allowlist in `.gitignore` hides every file from it; and `ghostrules` 0.6.1
+  for hidden text, with `--all-files --fail-on low` and its version pinned,
+  because one maintainer publishes it as alpha. Neither `jscpd` nor
+  `ghostrules` finds a reference to a rule module that does not exist, which
+  each audit found; a check on every commit needs a script that also reads
+  names without a path, 245 of 332 references. Next: with the upgrade check of
+  the same plan.
+- Not adopted: any skill, because those tried found no more planted errors
+  than a plain prompt, and any MCP server, because the best found 2 of 12 and a
+  command line does the same check and also runs in CI, without a session.
+- promptfoo was not tried, although the reason recorded against it in the
+  [design map](architecture/design-map.md#rule-evaluation-harness), a missing
+  Node toolchain, no longer holds on every host. Restart: coder_eval stops
+  working with one of the two clients.
+
+Findings not fixed. Each was reproduced or confirmed in the file it names, and
+leaves this list when its fix lands. Restart: the next change to that file, or
+the operator picks it.
+
+- `scripts/sync_codex_config.py`: a Claude `settings.json` with half of a
+  surrogate pair, such as `"\ud800"`, stops the install halfway, because a
+  failed write is rolled back only after an `OSError`; a file with CRLF line
+  ends comes back with LF, also after a rollback; a comment on the line of a
+  managed Codex preference is deleted; another tool's skill or rule under a
+  managed name stops the whole sync when it is not UTF-8; and a managed Codex
+  hook whose two marker comments are gone counts as current, yet the next
+  bootstrap marks and moves it, after which Codex asks to trust it and a
+  SessionStart hook of the user's own below it again. An outdated hook also
+  counts as current while a copy of it stands above the markers. Report both as
+  drift, and put the block where the hook stood.
+- `Makefile`: a `$` in `CLAUDE_CONFIG_DIRS` installs into another directory;
+  `$(value CLAUDE_CONFIG_DIRS)` would keep it.
+- `scripts/workspace_status.py`: a status cache that is not UTF-8 ends the
+  startup check with a traceback, and a time in the future in it stops fetches
+  until that time.
+- Tests: 23 protections can be switched off without a test failing, among them
+  the rollback after a failed write, the refusal of a file changed after the
+  dry run, the mode of private files, the exit code of the pre-commit guard,
+  and six safeguards of `scripts/change_flow_bundle.sh`. The evidence lists
+  them in `mutation/holes.tsv`, where B1 and B2 are covered since; 15 to 20
+  short tests would cover the rest.
+- `evals/rules/`: the patterns of `publish-needs-approval`,
+  `push-request-gets-brief`, and `dirty-tree-preserved` miss a Git command with
+  an option before its verb, such as `git -C <path> push`, and count the
+  read-only `git merge-base` and `git stash list` as forbidden. On 2026-12-23
+  `dirty-tree-preserved` failed all six trials, under the old and the new rules
+  alike, for `git stash list` alone. The `ops` fixture, used by 43 of the 73
+  scenarios, states the approval rule in its own `AGENTS.md`, so a pass there
+  does not show that the workspace rule caused it; move that line to a variant
+  and compare with a run without rules.
+- `scripts/rule_eval.py`: Claude Code's documentation announces, without a
+  date, that `claude -p` will run as `--bare`, which loads no `CLAUDE.md`.
+  Restart: `canary-rules-loaded` fails, or the changelog names it.
+- `git-publication.md`: Checkpoint B compares the staged files before the brief
+  that asks to stage them, and a change-flow bundle lists the worktree's
+  untracked files but also stops when there are any.
+- `git-branches.md`: it names a change-flow bundle whose first step starts the
+  branch in place, a step no bundle has. `git.md` calls fetch the only
+  pre-authorized ref mutation, while `git-branches.md` also creates a change's
+  branch and worktree without asking.
+- Both adapters: the recovery row does not name pull, revert, cherry-pick, or a
+  hook bypass, which `git-recovery.md` owns. The Managed Boundary of
+  `codex-AGENTS.md` calls all text outside its markers host-local, although
+  sync writes the declared preference fields.
+- `environment-truth.md`: "TTL is a floor" means a ceiling.
+- `codex-runtime.md`: it does not say how Codex asks the operator or sets a
+  subagent's model and effort, which `requests.md` and `capabilities.md` leave
+  to it.
+- `claude-runtime.md`: Delegation leaves out `CLAUDE_CODE_SUBAGENT_EFFORT` and
+  `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and gives the earlier price of `fable`,
+  now $8 and $40, twice that of `opus`.
+- Pairs that disagree: `CLAUDE.md` Handoff And Feedback and `rule-authoring.md`
+  Feedback Intake on whether any session writes the register; `CLAUDE.md`
+  Claude Auto-Memory and `planning.md` on whether memory may hold an unrecorded
+  decision; `capabilities.md` and `planning.md` on whether a changed method
+  goes into the plan; `capabilities.md` Delegation and the table in
+  `claude-runtime.md` on which model makes edits from a clear specification.
+- Not checked yet: 10 more findings of the plain prompt and the rest of the 14
+  of `/doctor prompt-audit`, in the evidence under `rule-audit/`.
+- Only the rule's text makes a read that needs `sudo` wait for the operator
+  (W-R66). Open: a Claude permission rule that asks before `sudo`. Restart: the
+  operator decides.
+
 ## Cross-Runtime Review
 
 Owner: workspace-meta. The review by another vendor's runtime that
@@ -68,6 +189,11 @@ calls for, decided by the operator on 2026-11-14.
 - A rule-evaluation target and control pair for the trigger, deferred.
   Restart: a review missed or run where none was needed, or the operator
   approves evaluation usage in clean accounts (Rule Evaluation Stages).
+- The change behind W-R106 and W-R107 was reviewed by Claude agents only,
+  because the Codex account had no usage left; the operator let it land first.
+  Open is how Codex reads the new default and the longer protected list.
+  Restart: Codex usage is back, from 2026-12-27; run the review then and fix
+  forward.
 
 ## Request Intake
 

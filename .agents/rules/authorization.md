@@ -51,13 +51,17 @@ evidence.
 
 ## Work That Proceeds Without Another Confirmation
 
-Once the task is authorized:
+Once the task is authorized, an operation within its authority (Request
+Semantics) that risks no harm to the system, its users, or anyone's data or
+work runs without asking, unless Protected Mutations names it or the rule that
+owns it requires approval; the report names what it changed. Among these are:
 
 - local, Git, and remote read-only inspection;
 - native search, URL retrieval, and documentation lookup;
 - in-scope working-tree edits inside writable roots;
-- static checks, tests, and local ephemeral outputs that do not mutate a real
-  external system;
+- static checks, tests, and local ephemeral outputs, such as a temporary
+  download or a throwaway container (`deployment.md` Temporary Deployments),
+  that do not mutate a real external system;
 - creating a missing project entry file as `documentation.md` Project
   Bootstrap describes, also during a read-only task, unless the operator or
   the task's brief forbids writes;
@@ -80,12 +84,25 @@ it could have a mutating mode.
 
 ## Protected Mutations
 
-The user must request or approve the named operation before:
+The user must approve the named operation after seeing its brief
+(Protected-Action Request Brief), before the agent runs any of these; only a
+recorded standing grant (Standing Grants) stands in for that approval. A
+request such as "fix it and push" asks for the work and the brief; it is not
+yet the approval:
 
 - Git staging, publication, history/ref/worktree mutation, integration, or
-  cleanup, as refined by the applicable Git module;
+  cleanup, as refined by the applicable Git module. The Git modules do not
+  apply to work that stays inside a scratch repository the agent made. A push
+  leaves it, and so does a commit in a copy of a linked worktree, whose `.git`
+  file still points to the original repository;
 - remote API writes, deployments, or external-resource mutation;
-- writes outside configured writable roots;
+- writes outside configured writable roots, other than the agent's own
+  scratch, evidence, and memory files, a running plan, and this host's
+  environment registry;
+- deleting or overwriting data or work the agent did not create, beyond known
+  in-scope files, or stopping a process it did not start;
+- sending private data to an outside service the operator does not already use
+  for it, or spending money beyond the session's own usage;
 - privilege elevation, including for a read, or host
   package/service/configuration changes;
 - live infrastructure mutation.

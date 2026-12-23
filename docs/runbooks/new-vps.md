@@ -154,7 +154,7 @@ Git 命令管理嵌套项目。
 
 ## 4. 初始化本机环境快照
 
-执行前说明（Protected-Action Request Brief）：
+执行前说明：
 
 - **What**：运行环境探针，在当前 workspace-meta checkout 写入本机能力快照。
 - **Why now**：SessionStart 和环境检查需要一份不超过 7 天的当前主机事实。
@@ -292,7 +292,8 @@ make bootstrap CLAUDE_CONFIG_DIRS='~/.claude:~/.claude-<account>'
 `kept <name> rule owned outside workspace-meta`，后面跟文件路径。这时安装没有
 完成：它最后报 `ERROR: Bootstrap incomplete`、列出没有安装的内容，并以 1 退出。
 
-标记块之外的主机内容会保留。如果某个 Claude 配置目录已有不带 workspace-meta
+标记块之外的主机内容会保留；Codex 存进 `config.toml` 标记之间的设置也会保留，
+同步时移到标记之外。如果某个 Claude 配置目录已有不带 workspace-meta
 标记的 `statusLine`（例如另一个自行安装 status line 的工具，比如为第二个账号
 提供的包装器），同步器把它当作其他工具所有，保持不变并显示
 `kept: statusLine owned outside workspace-meta`；这不是错误，其他区域照常收敛。
@@ -398,7 +399,7 @@ checkout。workspace-meta 更新后重复第 7 节；项目更新则进入对应
 
 | 现象 | 处理 |
 |---|---|
-| `env-probe-check` 提示 missing/stale | 回到第 4 节的 action brief，运行 `make env-probe`，审核后再运行 check |
+| `env-probe-check` 提示 missing/stale | 按第 4 节运行 `make env-probe`，再运行 check |
 | `agent-sync-check` 返回非零 | 先读它列出的具体目标；输入无效先修复主机 JSON/TOML，配置漂移运行 `make sync` 审核并确认 |
 | `needs Python 3.11+`，或 `Bootstrap incomplete` 提示没有找到 Python | 安装 Python 3.11+ 后重新运行原命令；不要绕过同步器的解析校验 |
 | `mixed hook group` | 将 workspace-meta handler 与用户 handler 拆到不同 SessionStart group；不要删除未知的用户 handler |

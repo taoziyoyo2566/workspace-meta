@@ -230,9 +230,6 @@ Bash 会吃掉反斜杠，所以写 `/`；Codex 用 PowerShell 或 cmd，cmd 把
 这样，Git pull 带来的评估器逻辑变化不会在旧的已信任命令下静默运行。
 重新 bootstrap 会产生新命令，Codex 因命令 hash 变化而要求在 `/hooks` 中
 重新审查。workspace-meta 不自动写入或清理 Codex hook trust state。
-Codex 可能把 `[hooks.state]` 写入 inline managed block 的结束标记之前；同步器
-会把这段主机状态移到 managed marker 之外并保留它，避免每次检查都产生漂移或
-意外重置 hook trust。
 
 当前官方 hooks 文档定义 `SessionStart` 的 JSON `systemMessage` 为 UI 或事件流
 warning，而纯文本 stdout 会进入额外 developer context。本项目因此统一使用
@@ -262,9 +259,12 @@ JSON `systemMessage` 当作 UI 警告、把纯文本 stdout 当作 developer con
 依次处理：
 
 1. Codex `AGENTS.md`：验证标记唯一且有序；替换旧标记块，或在首次安装时
-   追加并保留现有用户指导。
+   追加并保留现有用户指导。标记块已是最新时，不改动文件里的任何内容；
+   `config.toml` 的标记块也一样。
 2. Codex `config.toml`：先渲染 hash-pinned 命令，移除完全归 workspace-meta
-   所有的旧 hook 组，插入新标记块；再按
+   所有的旧 hook 组，插入新标记块；已有标记块时只替换其中归 workspace-meta
+   所有的 hook 组，并确认其他值全部不变，否则拒绝
+   （[标记之间的其他内容](#标记之间的其他内容)）。再按
    `.agents/host-templates/codex-preferences.toml` 的字段 allowlist 比较并
    局部更新 `history.persistence`、`history.max_bytes`、`tui.status_line` 等
    声明字段。整个合并结果再用 `tomllib` 解析。
@@ -305,9 +305,10 @@ Codex 和 Claude 的 hook/statusLine 漂移直接比较已解析结构中的 mat
 statusMessage、padding、脚本路径、命令目标、解释器、hash pin、hash 不匹配恢复命令
 和命令结构版本等托管字段。仅 pin 变化时会明确指出同步将信任当前仓库脚本；已安装
 命令的结构版本不同时，其他命令字段的写法也不同，所以只报告版本变化；只有
-无法由这些字段解释的命令结构变化才保留原始 SHA-256 作为兜底证据。交互模式在
-确认提示前汇总本次将修改的组件或字段；Codex 原生 `tui.status_line` 继续使用已有的
-字段级列表比较。
+无法由这些字段解释的命令结构变化才保留原始 SHA-256 作为兜底证据。标记块里有
+其他所有者的表，或只有排版不同时，报告 `managed boundary`，并列出会移出标记的
+表。交互模式在确认提示前汇总本次将修改的组件或字段；Codex 原生
+`tui.status_line` 继续使用已有的字段级列表比较。
 
 只有全部目标通过校验后才会在交互确认或 bootstrap 直接应用阶段开始原子写入。目标是
 符号链接时（例如指向 dotfiles 仓库），写入它指向的文件，链接保留。
@@ -319,6 +320,17 @@ statusMessage、padding、脚本路径、命令目标、解释器、hash pin、h
 同步器会尽力恢复本轮已经写过的目标。它不是跨文件系统事务，但避免了已知的
 “先写 AGENTS、后发现 JSON/TOML 无效”的部分升级。
 
+### 标记之间的其他内容
+
+位于标记之间不等于归 workspace-meta 所有。Codex 把新增的表（`[mcp_servers.*]`、
+`[projects.*]`、`[hooks.state]` 等）写在文件末尾的注释之前；结束标记若单独占一行
+又是文件的最后一行，这些主机设置就会落进标记之间。因此：
+
+- 模板把结束标记写在最后一个托管值的同一行，Codex 新增的表不会落进标记之间；
+- 同步器只替换归 workspace-meta 所有的 hook 组，标记之间的其余内容原样移到标记
+  之外，并保持它们与该组的先后顺序，因为 Codex 按位置记录 hook trust；
+- 结束标记单独占一行的旧排版在下一次同步时收敛，hook 定义不变，不需要重新信任。
+
 ### 字段级 Codex 偏好
 
 `.agents/host-templates/codex-preferences.toml` 是一个 allowlist，而不是
@@ -328,8 +340,8 @@ statusMessage、padding、脚本路径、命令目标、解释器、hash pin、h
 - 使用解析后的 TOML 值比较；只有值缺失或不一致时才产生配置写入；
 - 只局部替换或插入声明字段，保留同一 section 内的未声明字段、注释和
   Codex 生成的状态；
-- 若某个 section 的 TOML 语义范围跨入 Codex hook 标记块，缺失偏好字段会插在
-  begin marker 之前，避免后续 hook 块替换再次删除该字段；
+- 若根表或某个 section 的 TOML 语义范围跨入 Codex hook 标记块，缺失偏好字段会
+  插在 begin marker 之前，标记之间始终只有托管 hook；
 - 无法定位的重复、冲突或复杂定义会拒绝同步，不自动删除用户内容；
 - `history.persistence = "save-all"` 只改变每台主机是否保存自己的
   `history.jsonl`，不把已有对话历史带入仓库。
@@ -352,8 +364,10 @@ statusMessage、padding、脚本路径、命令目标、解释器、hash pin、h
 工具的 status line 阻止所有目录和 Codex 的收敛。若要改由 workspace-meta 管理，
 先在原 owner 处停用它，再移除该字段并重新同步。
 
-旧的三个独立 workspace-meta hook 会自动迁移为一个 handler。Codex 旧 trust
-索引可能成为孤立记录，但它属于主机状态且不影响运行，本项目不会删除。
+旧的三个独立 workspace-meta hook 会自动迁移为一个 handler。同步器按每条命令的
+固定开头识别它们，所以用户自己的 hook 即使含有同样的词句或脚本名也会保留。
+Codex 旧 trust 索引可能成为孤立记录，但它属于主机状态且不影响运行，本项目不会
+删除。
 
 ### Claude/Codex 交互式状态栏
 

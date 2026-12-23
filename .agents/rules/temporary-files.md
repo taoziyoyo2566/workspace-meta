@@ -58,10 +58,10 @@ Temporary space is not a store. Evidence and handoff state go to their owners
 1. Stop writing there, and remove your own temporary files.
 2. Measure with `df` or `statvfs`. Tree walks refresh directory access times,
    which delays age-based cleanup.
-3. Remove other sessions' or users' files only at the operator's request, after
-   checking that they are not in use: open file descriptors, live or resumable
-   sessions, containers, and references from other files. Report which
-   processes could not be inspected.
+3. Remove other sessions' or users' files only when the operator approves it
+   (`authorization.md` Protected Mutations), after checking that they are not
+   in use: open file descriptors, live or resumable sessions, containers, and
+   references from other files. Report which processes could not be inspected.
 4. Then report the problem under `problem-follow-up.md`.
 
 ## Host Settings

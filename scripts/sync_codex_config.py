@@ -40,10 +40,14 @@ WINDOWS_SEPARATORS = {"claude": "/", "codex": "\\"}
 # one unquoted word.
 WINDOWS_PATH_WORD = re.compile(r"(?:[A-Za-z]:\\)?[\w.~+-]+(?:\\[\w.~+-]+)*")
 LEGACY_AGENTS_SHA256 = "d0894e6420d4d168e08984172b2f3a22b2edc375fb6ea9f2404274c38771bbc2"
-LEGACY_HOOK_MARKERS = (
-    "workspace-meta: governance rule layer",
-    "env_probe.sh",
-    "unpushed commit",
+# How each hook began that workspace-meta installed before its marked block. A
+# phrase from inside one would also match a hook of the user's own.
+LEGACY_HOOK_STARTS = (
+    'behind=$(git -C "$HOME/workspace" fetch origin --quiet 2>/dev/null && '
+    'git -C "$HOME/workspace" rev-list --count HEAD..origin/main ',
+    'out=$(bash "$HOME/workspace/scripts/env_probe.sh" --check 2>&1) || printf ',
+    'wm="$HOME/workspace"; d=$(git -C "$wm" status --porcelain 2>/dev/null); '
+    'a=$(git -C "$wm" rev-list --count origin/main..HEAD ',
 )
 
 
@@ -53,7 +57,7 @@ class SyncError(RuntimeError):
 
 HookRenderResult = namedtuple(
     "HookRenderResult",
-    ("content", "action", "definition_changed", "state_normalized"),
+    ("content", "action", "definition_changed", "boundary_drift"),
 )
 
 PreferenceRenderResult = namedtuple(
@@ -177,15 +181,32 @@ def validate_marked_template(content: str, begin: str, end: str, label: str) -> 
     return content.strip() + "\n"
 
 
-def replace_marked_block(current: str, managed: str, begin: str, end: str) -> str:
-    if current.count(begin) != 1 or current.count(end) != 1:
+def marked_span(content: str, begin: str, end: str) -> tuple[int, int]:
+    """Where a destination's one managed block starts and ends, markers included."""
+
+    if content.count(begin) != 1 or content.count(end) != 1:
         raise SyncError("destination has incomplete or duplicate managed block markers")
-    start = current.index(begin)
-    finish = current.index(end, start) + len(end)
-    prefix = current[:start].rstrip()
-    suffix = current[finish:].strip()
-    pieces = [piece for piece in (prefix, managed.strip(), suffix) if piece]
-    return "\n\n".join(pieces) + "\n"
+    start, close = content.index(begin), content.index(end)
+    if start > close:
+        raise SyncError(
+            "destination has reversed managed block markers; move the BEGIN line "
+            "to just above the managed text and the END line to just below it"
+        )
+    return start, close + len(end)
+
+
+def join_managed(before: str, managed: str, after: str) -> str:
+    """The managed block between the text around it, a blank line from each."""
+
+    pieces = (before.rstrip(), managed.strip(), after.strip("\n"))
+    return "\n\n".join(piece for piece in pieces if piece) + "\n"
+
+
+def replace_marked_block(current: str, managed: str, begin: str, end: str) -> str:
+    start, finish = marked_span(current, begin, end)
+    if current[start:finish] == managed.strip():
+        return current
+    return join_managed(current[:start], managed, current[finish:])
 
 
 def render_agents(template_path: Path, destination: Path) -> tuple[str, str]:
@@ -201,7 +222,7 @@ def render_agents(template_path: Path, destination: Path) -> tuple[str, str]:
     if hashlib.sha256(current.encode()).hexdigest() == LEGACY_AGENTS_SHA256:
         return managed, "migrated legacy file"
     return (
-        current.rstrip() + "\n\n" + managed,
+        join_managed(current, managed, ""),
         "appended managed block; preserved existing unmanaged guidance",
     )
 
@@ -298,99 +319,194 @@ def build_claude_status_line_command(
     )
 
 
-def session_start_groups(content: str) -> list[tuple[int, int]]:
-    lines = content.splitlines(keepends=True)
-    starts = [
-        index
-        for index, line in enumerate(lines)
-        if line.strip() == "[[hooks.SessionStart]]"
+def is_managed_hook(command: object) -> bool:
+    """Whether workspace-meta installed this SessionStart command."""
+
+    return isinstance(command, str) and (
+        command.startswith(LEGACY_HOOK_STARTS)
+        or MANAGED_HOOK_MARKER_PATTERN.search(command) is not None
+    )
+
+
+def _handler_commands(group: object) -> list[object]:
+    handlers = group.get("hooks") if isinstance(group, dict) else None
+    if not isinstance(handlers, list):
+        return []
+    return [
+        handler.get("command") if isinstance(handler, dict) else None
+        for handler in handlers
     ]
+
+
+def _toml_lines(content: str) -> list[str]:
+    """A TOML text's lines with their ends. Only a newline ends one, while
+    ``str.splitlines`` also splits a comment at U+2028 and its like."""
+
+    return re.findall(r"[^\n]*\n|[^\n]+", content)
+
+
+def _is_blank_or_comment(line: str) -> bool:
+    return not line.strip() or line.lstrip().startswith("#")
+
+
+def managed_hook_groups(
+    lines: list[str], first: int, last: int
+) -> list[tuple[int, int]]:
+    """The managed SessionStart groups that start between two lines.
+
+    Each is its first line and the line after its last value: a comment below
+    that is about what follows. A handler below the last line stays outside.
+    """
+
+    headers = _toml_headers(lines)
     groups: list[tuple[int, int]] = []
-    for start in starts:
-        end = len(lines)
-        for index in range(start + 1, len(lines)):
-            stripped = lines[index].strip()
-            if not stripped.startswith("["):
-                continue
-            if stripped == "[[hooks.SessionStart.hooks]]":
-                continue
-            end = index
-            break
-        groups.append((start, end))
-    return groups
-
-
-def remove_legacy_hooks(content: str) -> tuple[str, int]:
-    lines = content.splitlines(keepends=True)
-    removable: list[tuple[int, int]] = []
-    for start, end in session_start_groups(content):
-        group = "".join(lines[start:end])
-        command_lines = [
-            line for line in group.splitlines() if re.match(r"^\s*command\s*=", line)
-        ]
-        owned = [
-            line
-            for line in command_lines
-            if any(marker in line for marker in LEGACY_HOOK_MARKERS)
-            or MANAGED_HOOK_MARKER_PATTERN.search(line)
-        ]
-        if owned and len(owned) != len(command_lines):
+    for position, (start, name, is_array) in enumerate(headers):
+        if name != "hooks.SessionStart" or not is_array or not first <= start <= last:
+            continue
+        following = next(
+            (
+                index
+                for index, other, _ in headers[position + 1 :]
+                if not other.startswith("hooks.SessionStart.")
+            ),
+            len(lines),
+        )
+        end, state = start, None
+        for index in range(start, min(following, last + 1)):
+            if state is not None or not _is_blank_or_comment(lines[index]):
+                end = index + 1
+            state, _ = _scan_toml_fragment(lines[index], state, 0)
+        group = parse_codex_toml("".join(lines[start:end]))["hooks"]["SessionStart"][0]
+        commands = _handler_commands(group)
+        managed = [command for command in commands if is_managed_hook(command)]
+        if managed and len(managed) != len(commands):
             raise SyncError(
                 "workspace-meta hook shares a SessionStart group with an unmanaged "
                 "hook; split it manually before bootstrap"
             )
-        if owned:
-            removable.append((start, end))
+        if managed:
+            groups.append((start, end))
+    return groups
 
+
+def split_managed_hooks(
+    parsed: dict[str, object],
+) -> tuple[list[tuple[int, object]], dict[str, object]]:
+    """The managed SessionStart groups with their positions, and all the rest."""
+
+    rest = copy.deepcopy(parsed)
+    hooks = rest.get("hooks")
+    if not isinstance(hooks, dict):
+        return [], rest
+    managed: list[tuple[int, object]] = []
+    groups = hooks.get("SessionStart")
+    if isinstance(groups, list):
+        managed = [
+            (index, group)
+            for index, group in enumerate(groups)
+            if any(map(is_managed_hook, _handler_commands(group)))
+        ]
+        owned = {index for index, _ in managed}
+        hooks["SessionStart"] = [
+            group for index, group in enumerate(groups) if index not in owned
+        ]
+        if not hooks["SessionStart"]:
+            del hooks["SessionStart"]
+    if not hooks:
+        # An empty table sets nothing, before the update or after it.
+        del rest["hooks"]
+    return managed, rest
+
+
+def remove_legacy_hooks(content: str) -> tuple[str, int]:
+    lines = _toml_lines(content)
+    removable = managed_hook_groups(lines, 0, len(lines))
     for start, end in reversed(removable):
         del lines[start:end]
     return "".join(lines), len(removable)
 
 
 def insert_before_hook_state(content: str, managed: str) -> str:
-    if not content.strip():
-        return managed.strip() + "\n"
     match = re.search(r"(?m)^\[hooks\.state(?:\]|\.)", content)
-    if not match:
-        return content.rstrip() + "\n\n" + managed.strip() + "\n"
-    prefix = content[: match.start()].rstrip()
-    suffix = content[match.start() :].strip()
-    pieces = [piece for piece in (prefix, managed.strip(), suffix) if piece]
-    return "\n\n".join(pieces) + "\n"
+    position = match.start() if match else len(content)
+    return join_managed(content[:position], managed, content[position:])
 
 
 def replace_hook_managed_block(
     current: str, managed: str
-) -> tuple[str, bool, bool]:
-    """Replace the workspace hook while preserving Codex-owned hook state.
+) -> tuple[str, tuple[str, ...]]:
+    """Replace the managed hook and move everything else out of its block.
 
-    Codex may insert ``[hooks.state]`` before the closing marker of an inline
-    managed block.  That state is host-owned and must survive synchronization;
-    normalize it after the marker so the managed boundary remains stable.
+    Codex writes its own settings before a comment that ends the file, and so
+    before a closing marker on a line of its own: being inside the markers does
+    not make a setting workspace-meta's. What stands before the hook stays
+    before it, because Codex keys hook trust by position. Returns the new text
+    and the tables that had settings inside the markers.
     """
 
-    if current.count(HOOKS_BEGIN) != 1 or current.count(HOOKS_END) != 1:
-        raise SyncError("destination has incomplete or duplicate managed block markers")
-    start = current.index(HOOKS_BEGIN)
-    finish = current.index(HOOKS_END, start) + len(HOOKS_END)
-    block = current[start:finish]
-    state_match = re.search(r"(?m)^\[hooks\.state(?:\]|\.)", block)
-    preserved_state = ""
-    managed_definition = block
-    if state_match:
-        state_end = block.rfind(HOOKS_END)
-        preserved_state = block[state_match.start():state_end].strip()
-        managed_definition = (
-            block[: state_match.start()].rstrip() + "\n" + HOOKS_END
-        )
+    start, finish = marked_span(current, HOOKS_BEGIN, HOOKS_END)
+    if current[start:finish] == managed.strip():
+        return current, ()
 
-    prefix = current[:start].rstrip()
-    suffix = current[finish:].strip()
-    pieces = [piece for piece in (prefix, managed.strip(), preserved_state, suffix) if piece]
+    lines = _toml_lines(current)
+    first = next(index for index, line in enumerate(lines) if HOOKS_BEGIN in line)
+    last = next(index for index, line in enumerate(lines) if HOOKS_END in line)
+    groups = managed_hook_groups(lines, first, last)
+    position = groups[0][0] if groups else last + 1
+    owned = {index for begin, end in groups for index in range(begin, end)}
+
+    before: list[str] = []
+    after: list[str] = []
+    for index, line in enumerate(lines):
+        if index in owned:
+            continue
+        kept = line
+        if index in (first, last):
+            kept = line.replace(HOOKS_BEGIN, "").replace(HOOKS_END, "")
+            if not kept.strip():
+                continue
+        (before if index < position else after).append(kept)
+
+    headers = _toml_headers(lines)
+    moved = [
+        name
+        for index, name, _ in headers
+        if first < index <= last and index not in owned
+    ]
+    next_header = min((index for index, _, _ in headers if index > first), default=last)
+    if not all(map(_is_blank_or_comment, lines[first + 1 : min(next_header, last)])):
+        # Values of the table above the block, which its opening comment does
+        # not end.
+        above = [name for index, name, _ in headers if index < first]
+        moved.insert(0, above[-1] if above else "top-level settings")
+
+    return join_managed("".join(before), managed, "".join(after)), tuple(moved)
+
+
+def _hook_boundary_drift(
+    current: str, moved: tuple[str, ...]
+) -> tuple[ManagedFieldDrift, ...]:
+    if moved:
+        return (
+            ManagedFieldDrift(
+                "managed boundary",
+                "also inside the markers: " + ", ".join(moved),
+                "only the managed hook inside the markers",
+                "~ managed boundary: settings of other owners move out unchanged",
+            ),
+        )
+    closing_line = next(line for line in _toml_lines(current) if HOOKS_END in line)
     return (
-        "\n\n".join(pieces) + "\n",
-        bool(preserved_state),
-        managed_definition.strip() != managed.strip(),
+        ManagedFieldDrift(
+            "managed boundary",
+            (
+                "closing marker on a line of its own"
+                if closing_line.strip() == HOOKS_END
+                else "other comments or formatting"
+            ),
+            "closing marker on the line of the last managed value",
+            "~ managed boundary: the block is laid out anew with the same values",
+        ),
     )
 
 
@@ -405,40 +521,41 @@ def render_hooks(
     )
     managed = validate_marked_template(template, HOOKS_BEGIN, HOOKS_END, "hooks")
     current = read_text(destination)
-    normalized_state = False
-    definition_changed = False
-    if HOOKS_BEGIN in current or HOOKS_END in current:
-        result, normalized_state, definition_changed = replace_hook_managed_block(
-            current, managed
-        )
-        migrated = 0
+    current_hooks, current_rest = split_managed_hooks(parse_codex_toml(current))
+    marked = HOOKS_BEGIN in current or HOOKS_END in current
+    moved: tuple[str, ...] = ()
+    migrated = 0
+    if marked:
+        result, moved = replace_hook_managed_block(current, managed)
     else:
         without_legacy, migrated = remove_legacy_hooks(current)
         result = insert_before_hook_state(without_legacy, managed)
-        definition_changed = result != current
 
     try:
-        tomllib.loads(result)
+        rendered = tomllib.loads(result)
     except tomllib.TOMLDecodeError as exc:
         raise SyncError(f"refusing to write invalid Codex TOML: {exc}") from exc
+    result_hooks, result_rest = split_managed_hooks(rendered)
+    if result_rest != current_rest:
+        raise SyncError(
+            "refusing a hook update that changes settings workspace-meta does not own"
+        )
 
     if result == current:
-        return HookRenderResult(result, "already current", False, False)
+        return HookRenderResult(result, "already current", False, ())
+    definition_changed = result_hooks != current_hooks
+    boundary_drift: tuple[ManagedFieldDrift, ...] = ()
+    if marked and (moved or not definition_changed):
+        boundary_drift = _hook_boundary_drift(current, moved)
     if migrated:
-        return HookRenderResult(
-            result,
-            f"updated; migrated {migrated} legacy hook group(s)",
-            definition_changed,
-            normalized_state,
-        )
-    if normalized_state:
-        action = (
-            "updated; normalized Codex hook state"
-            if definition_changed
-            else "normalized Codex hook state"
-        )
-        return HookRenderResult(result, action, definition_changed, normalized_state)
-    return HookRenderResult(result, "installed or updated", definition_changed, False)
+        action = f"updated; migrated {migrated} legacy hook group(s)"
+    elif moved:
+        action = "moved other settings out of the managed block"
+        if definition_changed:
+            action = f"updated; {action}"
+    else:
+        action = "installed or updated"
+    return HookRenderResult(result, action, definition_changed, boundary_drift)
 
 
 def load_preferences(template_path: Path) -> dict[tuple[str, str], object]:
@@ -552,13 +669,14 @@ def _toml_header(line: str) -> tuple[str, bool] | None:
 def _toml_headers(lines: list[str]) -> list[tuple[int, str, bool]]:
     headers: list[tuple[int, str, bool]] = []
     state: str | None = None
+    depth = 0
     for index, line in enumerate(lines):
-        if state is None:
+        if state is None and depth == 0:
             header = _toml_header(line)
             if header:
                 name, is_array = header
                 headers.append((index, name, is_array))
-        state, _ = _scan_toml_fragment(line, state, 0)
+        state, depth = _scan_toml_fragment(line, state, depth)
     return headers
 
 
@@ -603,6 +721,9 @@ def _scan_toml_fragment(
             elif fragment.startswith('"""', index):
                 state = None
                 index += 3
+                # One or two quotes of the text may stand before the closing three.
+                while fragment.startswith('"', index):
+                    index += 1
             else:
                 index += 1
             continue
@@ -610,6 +731,8 @@ def _scan_toml_fragment(
             if fragment.startswith("'''", index):
                 state = None
                 index += 3
+                while fragment.startswith("'", index):
+                    index += 1
             else:
                 index += 1
             continue
@@ -789,10 +912,10 @@ def _preference_insertion_offset(
     managed_start = content.index(HOOKS_BEGIN)
     if content.find(HOOKS_END, managed_start) == -1:
         return position
-    if offsets[span[0]] < managed_start < position:
-        # TOML comments do not end a table, so a table before this marker can
-        # appear to extend into the hook block. Keep field-owned preferences
-        # outside the region that hook rendering replaces wholesale.
+    if offsets[span[0]] <= managed_start < position:
+        # TOML comments do not end a table, so the root or a table before this
+        # marker can appear to extend into the hook block. Keep field-owned
+        # preferences outside the markers.
         try:
             marker_line = offsets.index(managed_start)
         except ValueError:
@@ -849,7 +972,9 @@ def render_preferences(
     if not changes:
         return PreferenceRenderResult(current, "already current", (), ())
 
-    lines = current.splitlines(keepends=True)
+    if current and not current.endswith("\n"):
+        current += "\n"
+    lines = _toml_lines(current)
     offsets = _line_offsets(lines)
     headers = _toml_headers(lines)
     spans = _table_spans(lines, headers)
@@ -913,7 +1038,9 @@ def render_preferences(
         # first table header so an implicit parent such as [tui.some_state]
         # remains valid and no unrelated table receives the assignment.
         block += newline
-        position = offsets[root_end]
+        position = _preference_insertion_offset(
+            current, lines, offsets, (0, root_end)
+        )
         edits.append((position, position, block))
 
     new_sections: list[str] = []
@@ -1036,16 +1163,9 @@ def render_claude_settings(
     migrated = 0
     for group in groups:
         commands = hook_commands(group)
-        owned = [
-            command
-            for command in commands
-            if any(marker in command for marker in LEGACY_HOOK_MARKERS)
-            or MANAGED_HOOK_MARKER_PATTERN.search(command)
-        ]
+        owned = [command for command in commands if is_managed_hook(command)]
         legacy_owned = [
-            command
-            for command in commands
-            if any(marker in command for marker in LEGACY_HOOK_MARKERS)
+            command for command in owned if command.startswith(LEGACY_HOOK_STARTS)
         ]
         if owned and len(owned) != len(commands):
             raise SyncError(
@@ -1251,12 +1371,7 @@ def _owned_session_start_snapshot(
         commands = [handler.get("command", "") for handler in handlers]
         if any(command and not isinstance(command, str) for command in commands):
             raise SyncError(f"{agent} SessionStart commands must be strings")
-        if any(
-            any(marker in command for marker in LEGACY_HOOK_MARKERS)
-            or MANAGED_HOOK_MARKER_PATTERN.search(command)
-            for command in commands
-            if isinstance(command, str)
-        ):
+        if any(map(is_managed_hook, commands)):
             owned.append((group, handlers, commands))
 
     if not owned:
@@ -1795,22 +1910,12 @@ def build_sync_plan(
     )
     if not isinstance(expected_codex_hook, dict):
         raise SyncError("rendered Codex SessionStart hook is missing")
-    codex_boundary_drift: tuple[ManagedFieldDrift, ...] = ()
-    if hooks_rendered.state_normalized:
-        codex_boundary_drift = (
-            ManagedFieldDrift(
-                "managed boundary",
-                "host-owned hook state inside marker",
-                "host-owned hook state after marker",
-                "~ managed boundary will be normalized; host-owned state is preserved",
-            ),
-        )
     codex_hook_drift = _semantic_component_drift(
         "workspace-meta SessionStart",
         f"scripts/{args.status_script.name}",
         current_codex_hook,
         expected_codex_hook,
-        codex_boundary_drift,
+        hooks_rendered.boundary_drift,
     )
 
     areas = (
@@ -1988,6 +2093,11 @@ def _component_effect(component: ComponentDrift) -> str:
         return (
             "Use "
             f"{recovery} when the managed script hash check fails."
+        )
+    if field_names == {"managed boundary"}:
+        return (
+            "Keep only the managed hook inside the markers. No setting changes, "
+            "and Codex does not ask to review the hook again."
         )
     if "unparsed command structure SHA-256" in field_names:
         return (

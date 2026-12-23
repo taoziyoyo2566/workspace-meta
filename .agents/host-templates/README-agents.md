@@ -45,7 +45,7 @@ each listed Claude config dir, workspace-meta manages exactly:
 | `~/.codex/AGENTS.md` | mixed | replace only the workspace-meta marked block |
 | `.agents/rules/*.md` | workspace-meta | shared portable owners plus explicit agent runtime modules |
 | `.agents/env/*.yml` | host runtime | generated locally and ignored by Git; each host probes itself |
-| `~/.codex/config.toml` | mixed | replace only the marked status-hook block and reconcile declared preference fields |
+| `~/.codex/config.toml` | mixed | replace only the managed hook between the markers, move other settings found there out unchanged, and reconcile declared preference fields |
 | `settings.json` of each Claude config dir | mixed | converge one dedicated SessionStart group; install an absent `statusLine`, converge a marker-bearing one, and keep one without the marker as another owner's |
 | `skills/<name>/SKILL.md` of each Claude config dir, one per `*-SKILL.md` template | workspace-meta when marked | whole file from `.agents/host-templates/<name>-SKILL.md`; an unmarked existing file is another owner's and is kept |
 | `rules/<name>.md` of each Claude config dir, one per `*-RULE.md` template | workspace-meta when marked | whole file from `.agents/host-templates/<name>-RULE.md`; an unmarked existing file is another owner's and is kept |
